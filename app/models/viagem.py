@@ -176,3 +176,21 @@ class ViagemRelato(db.Model):
     # Erro estimado pelo próprio celular, em metros.
     precisao_m = db.Column(db.Float, nullable=False)
     recebido_em = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
+class ViagemEventoAluno(db.Model):
+    """Demo: o que já aconteceu com o aluno nesta viagem, para cada aviso sair uma vez só.
+
+    Tipos: "viu_mapa", "compartilhou", "previsao", "pedido" e "agradecimento".
+    """
+
+    __tablename__ = "viagem_evento_aluno"
+
+    viagem_id = db.Column(
+        UUID(as_uuid=True), db.ForeignKey("viagem.id", ondelete="CASCADE"), primary_key=True
+    )
+    aluno_id = db.Column(
+        UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="CASCADE"), primary_key=True
+    )
+    tipo = db.Column(db.String(20), primary_key=True)
+    criado_em = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())

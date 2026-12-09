@@ -1,5 +1,4 @@
-from datetime import UTC, date, datetime, timedelta
-from datetime import time as hora
+from datetime import UTC, date, datetime, time as hora, timedelta
 
 import pytest
 
@@ -10,7 +9,7 @@ from app.models.geo import Ponto
 from app.models.notificacao import Notificacao
 from app.models.rota import HorarioRota, RotaAluno, RotaPonto
 from app.models.viagem import AlunosConfirmados, Viagem, ViagemPonto, ViagemRelato
-from app.services import localizacao_colaborativa_service as colaborativa
+from app.services import localizacao_colaborativa_service as colaborativa, viagens_service
 from app.tasks.notificacao_tasks import verificar_viagens_10min
 from tests.factories.user_factory import AlunoFactory
 from tests.integration.test_lembretes_viagem import _rodar
@@ -31,9 +30,7 @@ def _viagem_com_pontos(prefeitura, rota):
     horario = HorarioRota(rota_id=rota.id, horario_saida=saida, sentido="IDA")
     db.session.add(horario)
     db.session.flush()
-    viagem = Viagem(
-        data=date.today(), horario_rota_id=horario.id, status=StatusViagem.AGENDADA
-    )
+    viagem = Viagem(data=date.today(), horario_rota_id=horario.id, status=StatusViagem.AGENDADA)
     db.session.add(viagem)
     db.session.flush()
     for ordem, (lat, apelido) in enumerate(PONTOS, start=1):
@@ -46,14 +43,33 @@ def _viagem_com_pontos(prefeitura, rota):
     return viagem
 
 
-def _aluno_confirmado(prefeitura, rota, viagem):
+def _aluno_confirmado(prefeitura, rota, viagem, embarque=None, destino=None, nome=None):
+    """Aluno confirmado; `embarque` e `destino` são a ordem do ponto (1 a 4)."""
     aluno = AlunoFactory(prefeitura_id=prefeitura.id)
+    if nome:
+        aluno.nome = nome
     db.session.add(aluno)
     db.session.flush()
     db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.id))
-    db.session.add(AlunosConfirmados(viagem_id=viagem.id, aluno_id=aluno.id, confirmacao=True))
+    confirmacao = AlunosConfirmados(viagem_id=viagem.id, aluno_id=aluno.id, confirmacao=True)
+    if embarque:
+        confirmacao.ponto_embarque_id = _ponto(viagem, embarque).ponto_id
+    if destino:
+        confirmacao.ponto_destino_id = _ponto(viagem, destino).ponto_id
+    db.session.add(confirmacao)
     db.session.commit()
     return aluno
+
+
+def _ponto(viagem, ordem):
+    return ViagemPonto.query.filter_by(viagem_id=viagem.id, ordem=ordem).one()
+
+
+def _saiu_ha(viagem, minutos):
+    """Põe a saída da viagem `minutos` atrás. A previsão anda uns 1,7 minuto entre pontos."""
+    horario = db.session.get(HorarioRota, viagem.horario_rota_id)
+    horario.horario_saida = (datetime.now() - timedelta(minutes=minutos)).time()
+    db.session.commit()
 
 
 def _visitados(viagem):
@@ -170,37 +186,141 @@ def test_parar_de_compartilhar_apaga_a_leitura_do_aluno(_db, ligada, prefeitura,
     assert ViagemRelato.query.filter_by(viagem_id=viagem.id).count() == 0
 
 
-def test_pedido_avisa_os_outros_confirmados_e_so_se_repete_depois_de_15_minutos(
-    _db, ligada, prefeitura, rota
-):
+def test_pedido_vai_so_para_quem_ja_deveria_estar_no_onibus(_db, ligada, prefeitura, rota):
     viagem = _viagem_com_pontos(prefeitura, rota)
-    quem_pede = _aluno_confirmado(prefeitura, rota, viagem)
-    outro = _aluno_confirmado(prefeitura, rota, viagem)
+    _saiu_ha(viagem, 3)  # previsão: A e B já passaram, C e D ainda não
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4, nome="Ana Souza")
+    a_bordo = _aluno_confirmado(prefeitura, rota, viagem, embarque=1, destino=4)
+    esperando = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    desceu = _aluno_confirmado(prefeitura, rota, viagem, embarque=1, destino=2)
+    _ponto(viagem, 2).visitado = True
+    db.session.commit()
+
+    resposta = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+
+    assert resposta == {"avisados": 1}
+    aviso = Notificacao.query.filter_by(usuario_id=a_bordo.id).one()
+    assert aviso.titulo == "📍 Ana quer ver onde está o ônibus"
+    for ninguem in (quem_pede, esperando, desceu):
+        assert Notificacao.query.filter_by(usuario_id=ninguem.id).count() == 0
+
+
+def test_pedido_avisa_no_maximo_tres_e_cada_um_uma_vez_por_viagem(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 3)
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    for _ in range(5):
+        _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
 
     primeiro = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
-    segundo = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
-
-    assert primeiro == {"avisados": 1}
-    assert segundo == {"avisados": 0, "motivo": "recente"}
-    assert Notificacao.query.filter_by(usuario_id=outro.id).count() == 1
-    assert Notificacao.query.filter_by(usuario_id=quem_pede.id).count() == 0
-
+    repetido = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
     viagem.pedido_colaborativo_em = datetime.now(UTC) - timedelta(minutes=16)
     db.session.commit()
-    assert colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id)) == {"avisados": 1}
+    segundo = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+    viagem.pedido_colaborativo_em = datetime.now(UTC) - timedelta(minutes=16)
+    db.session.commit()
+    terceiro = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+
+    assert primeiro == {"avisados": 3}
+    assert repetido == {"avisados": 0, "motivo": "recente"}
+    assert segundo == {"avisados": 2}
+    assert terceiro == {"avisados": 0, "motivo": "ninguem_no_onibus"}
+
+
+def test_pedido_sem_ninguem_no_onibus_nao_gasta_os_15_minutos(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    _aluno_confirmado(prefeitura, rota, viagem, embarque=3)  # saída agora: ainda esperando
+
+    resposta = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+
+    _db.session.refresh(viagem)
+    assert resposta == {"avisados": 0, "motivo": "ninguem_no_onibus"}
+    assert viagem.pedido_colaborativo_em is None
 
 
 def test_pedido_respeita_quem_desligou_as_notificacoes(_db, ligada, prefeitura, rota):
     viagem = _viagem_com_pontos(prefeitura, rota)
-    quem_pede = _aluno_confirmado(prefeitura, rota, viagem)
-    silencioso = _aluno_confirmado(prefeitura, rota, viagem)
+    _saiu_ha(viagem, 3)
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    silencioso = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
     silencioso.receber_notificacoes = False
     db.session.commit()
 
     resposta = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
 
-    assert resposta == {"avisados": 0}
+    assert resposta == {"avisados": 0, "motivo": "ninguem_no_onibus"}
     assert Notificacao.query.filter_by(usuario_id=silencioso.id).count() == 0
+
+
+def test_previsao_avisa_uma_vez_quem_espera_no_ponto_sem_ninguem_compartilhando(
+    _db, ligada, prefeitura, rota
+):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 2)  # previsão do ponto B: há pouco
+    no_ponto = _aluno_confirmado(prefeitura, rota, viagem, embarque=2)
+    mais_a_frente = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+
+    enviados = colaborativa.avisar_previsao_de_chegada()
+    de_novo = colaborativa.avisar_previsao_de_chegada()
+
+    assert enviados == 1
+    assert de_novo == 0
+    aviso = Notificacao.query.filter_by(usuario_id=no_ponto.id).one()
+    assert aviso.titulo == "🚌 O ônibus já deveria estar chegando"
+    assert Notificacao.query.filter_by(usuario_id=mais_a_frente.id).count() == 0
+
+
+def test_previsao_nao_avisa_quando_alguem_compartilha(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 2)
+    no_ponto = _aluno_confirmado(prefeitura, rota, viagem, embarque=2)
+    compartilhando = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    db.session.add(
+        ViagemRelato(
+            viagem_id=viagem.id,
+            aluno_id=compartilhando.id,
+            latitude=-7.232,
+            longitude=LON,
+            precisao_m=10,
+            recebido_em=datetime.now(UTC),
+        )
+    )
+    db.session.commit()
+
+    assert colaborativa.avisar_previsao_de_chegada() == 0
+    assert Notificacao.query.filter_by(usuario_id=no_ponto.id).count() == 0
+
+
+def test_quem_para_de_compartilhar_recebe_um_obrigado_com_os_colegas_que_viram(
+    _db, ligada, prefeitura, rota
+):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem)
+    colegas = [_aluno_confirmado(prefeitura, rota, viagem) for _ in range(2)]
+    _enviar(quem_compartilha, viagem, -7.2305)
+    for colega in colegas:
+        viagens_service.obter_localizacao_onibus(str(colega.id), str(viagem.id))
+
+    colaborativa.parar_relato(str(quem_compartilha.id), str(viagem.id))
+    colaborativa.parar_relato(str(quem_compartilha.id), str(viagem.id))
+
+    aviso = Notificacao.query.filter_by(usuario_id=quem_compartilha.id).one()
+    assert aviso.mensagem == "Obrigado! Hoje você mostrou o ônibus para 2 colegas."
+
+
+def test_onibus_saiu_so_para_quem_recebeu_a_previsao(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    esperava = _aluno_confirmado(prefeitura, rota, viagem)
+    outro = _aluno_confirmado(prefeitura, rota, viagem)
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem)
+    viagens_service.registrar_evento_aluno(viagem.id, esperava.id, "previsao")
+    db.session.commit()
+
+    _enviar(quem_compartilha, viagem, -7.2305)
+
+    assert Notificacao.query.filter_by(usuario_id=esperava.id).one().titulo == "🚌 O ônibus saiu"
+    assert Notificacao.query.filter_by(usuario_id=outro.id).count() == 0
 
 
 def test_estado_traz_o_destino_do_aluno_para_o_app_perguntar_se_chegou(

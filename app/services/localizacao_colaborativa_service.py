@@ -9,6 +9,7 @@ viagem_relato e são apagadas quando a viagem acaba (ou em até 1 hora depois do
 import logging
 import math
 import os
+import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -17,7 +18,13 @@ from app.models.base import db
 from app.models.enum import StatusViagem, UserRole
 from app.models.rota import RotaAluno
 from app.models.user import User
-from app.models.viagem import AlunosConfirmados, Viagem, ViagemPonto, ViagemRelato
+from app.models.viagem import (
+    AlunosConfirmados,
+    Viagem,
+    ViagemEventoAluno,
+    ViagemPonto,
+    ViagemRelato,
+)
 from app.services import viagens_service
 from app.services.notificacao_service import NotificacaoService
 from app.utils.fusao_posicao import fundir_leituras, suavizar
@@ -32,8 +39,16 @@ VALIDADE_DA_LEITURA = timedelta(seconds=30)
 # Quem mandou algo neste prazo conta como "compartilhando agora".
 JANELA_COMPARTILHANDO = timedelta(seconds=60)
 RETENCAO = timedelta(hours=1)
-# Longo de propósito: cada pedido vira um aviso para todos os confirmados, e aluno não gosta de spam.
+# Longo de propósito: aluno não gosta de spam.
 INTERVALO_ENTRE_PEDIDOS = timedelta(minutes=15)
+# Cada pedido chega a no máximo 3 colegas, sorteados entre os que provavelmente estão no ônibus.
+MAXIMO_POR_PEDIDO = 3
+# Previsão de passagem em cada ponto, sem histórico de viagens.
+# shortcut: velocidade chutada de ônibus urbano; calibrar com os tempos das viagens compartilhadas.
+VELOCIDADE_MEDIA_M_POR_S = 25 / 3.6
+FATOR_RUAS = 1.3  # a rua é mais comprida que a linha reta entre dois pontos
+# Depois disso a previsão do ponto fica velha demais para avisar.
+TOLERANCIA_PREVISAO = timedelta(minutes=10)
 RAIO_CHEGADA_M = 60
 PONTOS_A_FRENTE = 3
 PRECISAO_PADRAO_M = 30
@@ -68,12 +83,49 @@ def _esta_confirmado(viagem: Viagem, aluno: User) -> bool:
     return confirmacao is not None and bool(confirmacao.confirmacao)
 
 
+def _saida(viagem: Viagem) -> datetime:
+    """Hora de saída no fuso do servidor, o mesmo de datetime.now()."""
+    return datetime.combine(viagem.data, viagem.horario_rota.horario_saida)
+
+
+def previsao_nos_pontos(viagem: Viagem) -> dict[Any, datetime]:
+    """Hora prevista de passagem do ônibus em cada ponto da viagem, no fuso do servidor."""
+    paradas = ViagemPonto.query.filter_by(viagem_id=viagem.id).order_by(ViagemPonto.ordem).all()
+    previsao: dict[Any, datetime] = {}
+    momento = _saida(viagem)
+    anterior = None
+    for parada in paradas:
+        if anterior is not None:
+            metros = calcular_distancia_metros(
+                float(anterior.ponto.latitude),
+                float(anterior.ponto.longitude),
+                float(parada.ponto.latitude),
+                float(parada.ponto.longitude),
+            )
+            momento = momento + timedelta(seconds=metros * FATOR_RUAS / VELOCIDADE_MEDIA_M_POR_S)
+        previsao[parada.ponto_id] = momento
+        anterior = parada
+    return previsao
+
+
+def _pontos_visitados(viagem: Viagem) -> set[Any]:
+    visitados = set()
+    for parada in ViagemPonto.query.filter_by(viagem_id=viagem.id, visitado=True).all():
+        visitados.add(parada.ponto_id)
+    return visitados
+
+
+def _quer_notificacao(aluno_id: Any) -> bool:
+    usuario = db.session.get(User, aluno_id)
+    return usuario is not None and bool(getattr(usuario, "receber_notificacoes", True))
+
+
 def _motivo_de_nao_compartilhar(viagem: Viagem, aluno: User) -> str | None:
     if not _esta_confirmado(viagem, aluno):
         return "Confirme a sua presença na viagem para compartilhar a localização."
     if viagem.status in (StatusViagem.CANCELADA, StatusViagem.FINALIZADA):
         return "Esta viagem não está ativa."
-    saida = datetime.combine(viagem.data, viagem.horario_rota.horario_saida)
+    saida = _saida(viagem)
     agora = datetime.now()
     if agora < saida - ANTES_DA_SAIDA:
         return "Ainda é cedo: dá para compartilhar a partir de 30 minutos antes da saída."
@@ -122,13 +174,12 @@ def _iniciar_se_preciso(viagem: Viagem, agora: datetime) -> None:
     viagem.status = StatusViagem.EM_ANDAMENTO
     viagem.inicio_real = agora
     try:
-        avisados = {r.aluno_id for r in ViagemRelato.query.filter_by(viagem_id=viagem.id).all()}
-        confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem.id, confirmacao=True).all()
-        for conf in confirmados:
-            if conf.aluno_id in avisados:
-                continue
+        # Só quem recebeu a previsão (esperava sem ônibus no mapa): os outros recebem o aviso de
+        # chegada no ponto, e mais um aviso aqui seria spam.
+        esperando = ViagemEventoAluno.query.filter_by(viagem_id=viagem.id, tipo="previsao").all()
+        for evento in esperando:
             NotificacaoService._criar_notificacao_interna(
-                usuario_id=conf.aluno_id,
+                usuario_id=evento.aluno_id,
                 titulo="🚌 O ônibus saiu",
                 mensagem="Um colega começou a compartilhar a localização. Acompanhe no mapa.",
             )
@@ -187,7 +238,36 @@ def _finalizar_se_chegou(viagem: Viagem, agora: datetime) -> None:
     viagem.fim_real = agora
     viagem.km_real = viagens_service.calcular_km_percorrido(viagem.id)
     ViagemRelato.query.filter_by(viagem_id=viagem.id).delete()
+    compartilharam = ViagemEventoAluno.query.filter_by(
+        viagem_id=viagem.id, tipo="compartilhou"
+    ).all()
+    for evento in compartilharam:
+        _agradecer(viagem, evento.aluno_id)
     db.session.commit()
+
+
+def _agradecer(viagem: Viagem, aluno_id: Any) -> None:
+    """Uma vez por viagem, para quem compartilhou: quantos colegas viram o ônibus no mapa."""
+    try:
+        if not viagens_service.registrar_evento_aluno(viagem.id, aluno_id, "agradecimento"):
+            return
+        colegas = ViagemEventoAluno.query.filter(
+            ViagemEventoAluno.viagem_id == viagem.id,
+            ViagemEventoAluno.tipo == "viu_mapa",
+            ViagemEventoAluno.aluno_id != aluno_id,
+        ).count()
+        if colegas == 0:
+            mensagem = "Obrigado por compartilhar a localização do ônibus hoje!"
+        elif colegas == 1:
+            mensagem = "Obrigado! Hoje você mostrou o ônibus para 1 colega."
+        else:
+            mensagem = f"Obrigado! Hoje você mostrou o ônibus para {colegas} colegas."
+        if _quer_notificacao(aluno_id):
+            NotificacaoService._criar_notificacao_interna(
+                usuario_id=aluno_id, titulo="💙 Valeu por compartilhar", mensagem=mensagem
+            )
+    except Exception as erro:
+        logger.error("Falha ao agradecer o aluno %s na viagem %s: %s", aluno_id, viagem.id, erro)
 
 
 def enviar_relato(user_id: str, viagem_id: str, data: dict) -> dict[str, Any]:
@@ -208,6 +288,7 @@ def enviar_relato(user_id: str, viagem_id: str, data: dict) -> dict[str, Any]:
     relato.longitude = longitude
     relato.precisao_m = precisao
     relato.recebido_em = agora
+    viagens_service.registrar_evento_aluno(viagem.id, aluno.id, "compartilhou")
     ViagemRelato.query.filter(ViagemRelato.recebido_em < agora - RETENCAO).delete()
     db.session.flush()
 
@@ -235,6 +316,9 @@ def parar_relato(user_id: str, viagem_id: str) -> dict[str, str]:
     _exigir_ativa()
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id)
     ViagemRelato.query.filter_by(viagem_id=viagem.id, aluno_id=aluno.id).delete()
+    compartilhou = db.session.get(ViagemEventoAluno, (viagem.id, aluno.id, "compartilhou"))
+    if compartilhou is not None:
+        _agradecer(viagem, aluno.id)
     db.session.commit()
     return {"message": "Você parou de compartilhar a localização."}
 
@@ -246,7 +330,8 @@ def estado(user_id: str, viagem_id: str) -> dict[str, Any]:
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id)
     agora = datetime.now(UTC)
     recentes = ViagemRelato.query.filter(
-        ViagemRelato.viagem_id == viagem.id, ViagemRelato.recebido_em >= agora - JANELA_COMPARTILHANDO
+        ViagemRelato.viagem_id == viagem.id,
+        ViagemRelato.recebido_em >= agora - JANELA_COMPARTILHANDO,
     ).all()
     eu_compartilhando = False
     for relato in recentes:
@@ -281,8 +366,35 @@ def _destino_do_aluno(viagem: Viagem, aluno: User) -> dict[str, Any] | None:
     }
 
 
+def _provavelmente_a_bordo(viagem: Viagem, agora_local: datetime) -> list[AlunosConfirmados]:
+    """Confirmados cujo ponto de embarque já passou pela previsão e cujo destino ainda não."""
+    previsao = previsao_nos_pontos(viagem)
+    visitados = _pontos_visitados(viagem)
+    a_bordo = []
+    confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem.id, confirmacao=True).all()
+    for conf in confirmados:
+        embarque = previsao.get(conf.ponto_embarque_id)
+        if embarque is None or embarque > agora_local:
+            continue
+        if conf.ponto_destino_id in visitados:
+            continue
+        a_bordo.append(conf)
+    return a_bordo
+
+
+def _primeiro_nome(usuario: User) -> str:
+    partes = (usuario.nome or "").split()
+    if partes:
+        return partes[0]
+    return "Um colega"
+
+
 def pedir_localizacao(user_id: str, viagem_id: str) -> dict[str, Any]:
-    """Avisa os confirmados que alguém quer ver o ônibus. No máximo um pedido a cada 15 minutos."""
+    """Pede a até 3 colegas que provavelmente estão no ônibus para compartilhar.
+
+    Cada colega recebe no máximo um pedido por viagem, e a viagem aceita um pedido a cada 15
+    minutos. Sem ninguém a bordo pela previsão, nada é enviado.
+    """
     _exigir_ativa()
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id, travar=True)
     agora = datetime.now(UTC)
@@ -290,31 +402,94 @@ def pedir_localizacao(user_id: str, viagem_id: str) -> dict[str, Any]:
     if ultimo is not None and agora - ultimo < INTERVALO_ENTRE_PEDIDOS:
         db.session.commit()
         return {"avisados": 0, "motivo": "recente"}
-    viagem.pedido_colaborativo_em = agora
 
-    ja_compartilhando = {
-        r.aluno_id
-        for r in ViagemRelato.query.filter(
-            ViagemRelato.viagem_id == viagem.id,
-            ViagemRelato.recebido_em >= agora - JANELA_COMPARTILHANDO,
-        ).all()
-    }
-    avisados = 0
-    confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem.id, confirmacao=True).all()
-    for conf in confirmados:
+    ja_compartilhando = set()
+    recentes = ViagemRelato.query.filter(
+        ViagemRelato.viagem_id == viagem.id,
+        ViagemRelato.recebido_em >= agora - JANELA_COMPARTILHANDO,
+    ).all()
+    for relato in recentes:
+        ja_compartilhando.add(relato.aluno_id)
+
+    candidatos = []
+    for conf in _provavelmente_a_bordo(viagem, datetime.now()):
         if conf.aluno_id == aluno.id or conf.aluno_id in ja_compartilhando:
             continue
-        destinatario = db.session.get(User, conf.aluno_id)
-        if destinatario is None or not getattr(destinatario, "receber_notificacoes", True):
+        if not _quer_notificacao(conf.aluno_id):
             continue
+        ja_pedido = db.session.get(ViagemEventoAluno, (viagem.id, conf.aluno_id, "pedido"))
+        if ja_pedido is not None:
+            continue
+        candidatos.append(conf)
+    if not candidatos:
+        db.session.commit()
+        return {"avisados": 0, "motivo": "ninguem_no_onibus"}
+
+    viagem.pedido_colaborativo_em = agora
+    escolhidos = random.sample(candidatos, min(MAXIMO_POR_PEDIDO, len(candidatos)))
+    nome = _primeiro_nome(aluno)
+    for conf in escolhidos:
+        viagens_service.registrar_evento_aluno(viagem.id, conf.aluno_id, "pedido")
         NotificacaoService._criar_notificacao_interna(
             usuario_id=conf.aluno_id,
-            titulo="📍 Onde está o ônibus?",
-            mensagem=(
-                "Um colega quer ver o ônibus no mapa. Se você está nele, abra o BusKá "
-                "e toque em Compartilhar localização."
-            ),
+            titulo=f"📍 {nome} quer ver onde está o ônibus",
+            mensagem="Se você estiver nele, toque para compartilhar a localização.",
+            dados={"tipo": "pedido_localizacao", "viagem_id": str(viagem.id)},
         )
-        avisados += 1
     db.session.commit()
-    return {"avisados": avisados}
+    return {"avisados": len(escolhidos)}
+
+
+def avisar_previsao_de_chegada(agora_local: datetime | None = None) -> int:
+    """Job: na hora prevista do ônibus no ponto, sem ninguém compartilhando, avisa quem embarca ali.
+
+    Um aviso por aluno por viagem. O toque no aviso abre o mapa e pede a localização aos colegas.
+    """
+    if not ativa():
+        return 0
+    if agora_local is None:
+        agora_local = datetime.now()
+    agora = datetime.now(UTC)
+    viagens = Viagem.query.filter(
+        Viagem.data == agora_local.date(),
+        Viagem.status.in_([StatusViagem.AGENDADA, StatusViagem.EM_ANDAMENTO]),
+    ).all()
+    enviados = 0
+    for viagem in viagens:
+        if viagem.horario_rota is None:
+            continue
+        saida = _saida(viagem)
+        if agora_local < saida or agora_local > saida + DEPOIS_DA_SAIDA:
+            continue
+        alguem_compartilhando = ViagemRelato.query.filter(
+            ViagemRelato.viagem_id == viagem.id,
+            ViagemRelato.recebido_em >= agora - JANELA_COMPARTILHANDO,
+        ).first()
+        if alguem_compartilhando is not None:
+            continue
+        previsao = previsao_nos_pontos(viagem)
+        visitados = _pontos_visitados(viagem)
+        confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem.id, confirmacao=True).all()
+        for conf in confirmados:
+            if conf.ponto_embarque_id is None or conf.ponto_embarque_id in visitados:
+                continue
+            momento = previsao.get(conf.ponto_embarque_id)
+            if (
+                momento is None
+                or agora_local < momento
+                or agora_local > momento + TOLERANCIA_PREVISAO
+            ):
+                continue
+            if not _quer_notificacao(conf.aluno_id):
+                continue
+            if not viagens_service.registrar_evento_aluno(viagem.id, conf.aluno_id, "previsao"):
+                continue
+            NotificacaoService._criar_notificacao_interna(
+                usuario_id=conf.aluno_id,
+                titulo="🚌 O ônibus já deveria estar chegando",
+                mensagem="Toque aqui para pedir a localização aos colegas que estão nele.",
+                dados={"tipo": "previsao_onibus", "viagem_id": str(viagem.id)},
+            )
+            enviados += 1
+    db.session.commit()
+    return enviados

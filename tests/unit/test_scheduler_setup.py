@@ -27,6 +27,7 @@ JOBS_ESPERADOS = {
     "job_convites",
     "job_expirar_viagens",
     "job_viagens_em_andamento",
+    "job_previsao_onibus",
 }
 
 

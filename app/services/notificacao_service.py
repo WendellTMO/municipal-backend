@@ -22,7 +22,10 @@ logger = logging.getLogger(__name__)
 class NotificacaoService:
 
     @staticmethod
-    def _criar_notificacao_interna(usuario_id: str, titulo: str, mensagem: str) -> Notificacao:
+    def _criar_notificacao_interna(
+        usuario_id: str, titulo: str, mensagem: str, dados: dict[str, str] | None = None
+    ) -> Notificacao:
+        """Grava a notificação e manda o push. `dados` vai junto para o app decidir o que abrir no toque."""
         nova = Notificacao(
             usuario_id=usuario_id,
             titulo=titulo,
@@ -40,6 +43,7 @@ class NotificacaoService:
                         title=titulo,
                         body=mensagem,
                     ),
+                    data=dados,
                     token=usuario.fcm_token,
                 )
                 response = messaging.send(mensagem_fcm)
@@ -226,7 +230,9 @@ class NotificacaoService:
                 viagem = db.session.get(Viagem, viagem_id)
                 if viagem is not None and viagem.horario_rota is not None:
                     hora = viagem.horario_rota.horario_saida.strftime("%H:%M")
-                    inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
+                    inscricoes = RotaAluno.query.filter_by(
+                        rota_id=viagem.horario_rota.rota_id
+                    ).all()
                     for inscricao in inscricoes:
                         if inscricao.aluno_id in ja_avisados:
                             continue

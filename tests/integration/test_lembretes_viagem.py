@@ -43,6 +43,19 @@ def test_lembrete_10h_avisa_os_alunos_da_rota_dentro_da_janela(
     assert _db.session.get(Viagem, viagem.id).aviso_24h_enviado is True
 
 
+def test_na_demo_o_lembrete_da_vespera_e_curto(
+    app, _db, aluno, rota, rota_aluno, horario_rota, motorista, monkeypatch
+):
+    monkeypatch.setenv("LOCALIZACAO_COLABORATIVA", "1")
+    _, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
+
+    # 06:00 de amanhã avisado às 20:30 de hoje.
+    _rodar(app, verificar_viagens_24h, saida - timedelta(hours=9, minutes=30))
+
+    aviso = Notificacao.query.filter_by(usuario_id=aluno.user.id).one()
+    assert aviso.mensagem == "Amanhã às 06:00 tem ônibus para as universidades. Vai?"
+
+
 def test_lembrete_de_viagem_criada_perto_da_saida_diz_o_tempo_real(
     app, _db, aluno, rota, rota_aluno, horario_rota, motorista
 ):

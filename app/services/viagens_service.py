@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
@@ -31,7 +32,13 @@ from app.models.rota import (
     pontos_no_sentido,
 )
 from app.models.user import Aluno, User
-from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, ViagemPonto
+from app.models.viagem import (
+    AlunosConfirmados,
+    TelemetriaViagem,
+    Viagem,
+    ViagemEventoAluno,
+    ViagemPonto,
+)
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
 from app.tasks.viagem_tasks import realizar_auto_checkin
@@ -730,9 +737,9 @@ def list_viagens_motorista(
         query = query.filter(HorarioRota.rota_id == rota_id)
 
     if periodo == "proximas":
-        query = query.filter(or_(Viagem.status == StatusViagem.EM_ANDAMENTO, ainda_aberta)).order_by(
-            Viagem.data.asc(), HorarioRota.horario_saida.asc(), Viagem.id.asc()
-        )
+        query = query.filter(
+            or_(Viagem.status == StatusViagem.EM_ANDAMENTO, ainda_aberta)
+        ).order_by(Viagem.data.asc(), HorarioRota.horario_saida.asc(), Viagem.id.asc())
     else:
         if periodo == "historico":
             query = query.filter(ja_passou)
@@ -1130,6 +1137,17 @@ def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> 
     return {"message": "Viagem cancelada com sucesso", "alunos_notificados": len(alunos_a_avisar)}
 
 
+def registrar_evento_aluno(viagem_id: Any, aluno_id: Any, tipo: str) -> bool:
+    """Grava que algo aconteceu com o aluno nesta viagem. False se já estava gravado."""
+    inserir = (
+        pg_insert(ViagemEventoAluno)
+        .values(viagem_id=viagem_id, aluno_id=aluno_id, tipo=tipo)
+        .on_conflict_do_nothing()
+        .returning(ViagemEventoAluno.tipo)
+    )
+    return db.session.execute(inserir).first() is not None
+
+
 def _info_observadores(viagem: Viagem, agora: datetime) -> dict:
     """Diz ao motorista se alguém consultou a posição dentro da janela."""
     solicitada = viagem.localizacao_solicitada_em
@@ -1227,7 +1245,10 @@ def registrar_posicao_da_viagem(
             NotificacaoService._criar_notificacao_interna(
                 usuario_id=conf.aluno_id,
                 titulo="🚌 O Ônibus está chegando!",
-                mensagem=f"O motorista está a aproximadamente {int(distancia_metros)}m do seu ponto de embarque ({ponto_geo.apelido}). Prepare-se!",
+                mensagem=(
+                    f"O ônibus está a aproximadamente {int(distancia_metros)}m do seu ponto "
+                    f"de embarque ({ponto_geo.apelido}). Prepare-se!"
+                ),
             )
 
             job_id = f"checkin_{viagem.id}_{conf.aluno_id}"
@@ -1291,6 +1312,7 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
 
     # A consulta do próprio motorista não conta como observador.
     if user.role != UserRole.MOTORISTA:
+        registrar_evento_aluno(viagem.id, user.id, "viu_mapa")
         agora = datetime.now(UTC)
         eram_observadores = _info_observadores(viagem, agora)["observadores"]
         viagem.localizacao_solicitada_em = agora

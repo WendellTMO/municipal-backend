@@ -10,7 +10,11 @@ from app.tasks.agendamento_tasks import job_gerar_viagens_semanais
 from app.tasks.andamento_tasks import vigiar_viagens_em_andamento
 from app.tasks.convite_tasks import job_convites
 from app.tasks.expiracao_tasks import cancelar_viagens_nao_realizadas
-from app.tasks.notificacao_tasks import verificar_viagens_10min, verificar_viagens_24h
+from app.tasks.notificacao_tasks import (
+    job_previsao_onibus,
+    verificar_viagens_10min,
+    verificar_viagens_24h,
+)
 
 
 def init_scheduler(app: Flask, scheduler: APScheduler):
@@ -74,6 +78,16 @@ def init_scheduler(app: Flask, scheduler: APScheduler):
             hours=12,
             # Roda também na subida: todo deploy reinicia o agendador e zeraria a contagem das 12 horas.
             next_run_time=datetime.now(),
+            replace_existing=True,
+        )
+
+        # Demo: avisa quem espera no ponto quando o ônibus já deveria estar chegando.
+        scheduler.add_job(
+            id="job_previsao_onibus",
+            func=job_previsao_onibus,
+            trigger="interval",
+            minutes=1,
+            max_instances=1,
             replace_existing=True,
         )
 

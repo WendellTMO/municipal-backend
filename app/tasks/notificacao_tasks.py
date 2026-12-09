@@ -66,17 +66,21 @@ def verificar_viagens_24h(agora: datetime | None = None):
             # Viagem criada perto da saída entra na janela de 10 horas já com pouco tempo faltando.
             falta_texto = _falta_em_texto(inicio - agora)
             inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
+            if localizacao_colaborativa_service.ativa():
+                titulo = "🚌 Vai?"
+                mensagem = _convite_da_vespera(viagem, inicio, agora, hora)
+            else:
+                titulo = "⏰ Lembrete de Viagem"
+                mensagem = (
+                    f"A sua viagem sai às {hora}, daqui a {falta_texto}. "
+                    "Não se esqueça de confirmar a sua presença!"
+                )
 
             for insc in inscricoes:
                 aluno = db.session.get(User, insc.aluno_id)
                 if aluno and getattr(aluno, "receber_notificacoes", True):
                     NotificacaoService._criar_notificacao_interna(
-                        usuario_id=aluno.id,
-                        titulo="⏰ Lembrete de Viagem",
-                        mensagem=(
-                            f"A sua viagem sai às {hora}, daqui a {falta_texto}. "
-                            "Não se esqueça de confirmar a sua presença!"
-                        ),
+                        usuario_id=aluno.id, titulo=titulo, mensagem=mensagem
                     )
 
             viagem.aviso_24h_enviado = True
@@ -86,6 +90,33 @@ def verificar_viagens_24h(agora: datetime | None = None):
         except Exception as e:
             db.session.rollback()
             logger.error(f"Erro no Job de 24h: {e}")
+
+
+def _convite_da_vespera(viagem: Any, inicio: datetime, agora: datetime, hora: str) -> str:
+    """Demo: texto curto, como Amanhã às 05:00 tem ônibus para as universidades. Vai?"""
+    if inicio.date() == agora.date():
+        dia = "Hoje"
+    else:
+        dia = "Amanhã"
+    if getattr(viagem.horario_rota.sentido, "value", viagem.horario_rota.sentido) == "VOLTA":
+        destino = "de volta para casa"
+    else:
+        destino = "para as universidades"
+    return f"{dia} às {hora} tem ônibus {destino}. Vai?"
+
+
+def job_previsao_onibus():
+    """Job de 1 minuto: avisa quem espera no ponto quando o ônibus já deveria estar chegando."""
+    app = scheduler.app
+    if not app:
+        logger.error("Erro fatal: Instância do Flask (app) não encontrada no Scheduler.")
+        return
+    with app.app_context():
+        try:
+            localizacao_colaborativa_service.avisar_previsao_de_chegada()
+        except Exception as erro:
+            db.session.rollback()
+            logger.error("Erro no job de previsão do ônibus: %s", erro)
 
 
 def verificar_viagens_10min(agora: datetime | None = None):
