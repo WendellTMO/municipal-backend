@@ -398,7 +398,21 @@ def validar_pin(token: str, pin: str) -> dict[str, Any]:
         "endereco_campos": ENDERECO_CAMPOS,
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
+        "pede_responsavel": not responsavel_dispensado(),
     }
+
+
+def responsavel_dispensado() -> bool:
+    """Só na demo: o menor entra como o maior de idade, sem consentimento do responsável.
+
+    shortcut: a Política de Privacidade publicada ainda descreve o consentimento; desligar
+    DISPENSAR_RESPONSAVEL quando a demo acabar.
+    """
+    return os.getenv("DISPENSAR_RESPONSAVEL", "").lower() in ("1", "true")
+
+
+def exige_responsavel(aluno: Aluno) -> bool:
+    return aluno.is_minor and not responsavel_dispensado()
 
 
 def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
@@ -435,7 +449,7 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
             data_nascimento=nascimento,
             instituicao_id=convite.instituicao_id,
         )
-        if aluno.is_minor:
+        if exige_responsavel(aluno):
             if not dados.get("nome_responsavel"):
                 raise ValidationError(
                     "Nome do responsável é obrigatório para menores de 18 anos",
@@ -461,7 +475,7 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
         convite.aluno_id = aluno.id
         convite.pin_hash = None
 
-    if aluno.is_minor:
+    if exige_responsavel(aluno):
         aluno_service.enviar_email_consentimento_responsavel(aluno)
 
     audit_logger.log_user_action(

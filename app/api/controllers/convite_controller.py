@@ -92,6 +92,6 @@ class ConviteAceiteResource(Resource):
             "id": str(aluno.id),
             "email": aluno.email,
             "status": aluno.status.value,
-            "requer_consentimento_responsavel": aluno.is_minor,
+            "requer_consentimento_responsavel": convite_service.exige_responsavel(aluno),
         }
         return resposta, 201

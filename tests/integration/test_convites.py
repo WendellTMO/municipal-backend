@@ -323,6 +323,21 @@ def test_aceite_menor_segue_fluxo_do_responsavel(gestor, client, _db):
     assert aluno.guardian_token is not None
 
 
+def test_demo_sem_responsavel_menor_entra_ativo(gestor, client, _db, monkeypatch):
+    monkeypatch.setenv("DISPENSAR_RESPONSAVEL", "1")
+    _, token, pin = _convite_enviado(_db, gestor)
+    validar = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+    assert validar.get_json()["pede_responsavel"] is False
+
+    nascimento = date.today().replace(year=date.today().year - 16).isoformat()
+    with patch("app.services.aluno_service.send_email") as enviar:
+        r = _aceite(client, token, pin, data_nascimento=nascimento)
+    assert r.status_code == 201, r.get_data(as_text=True)
+    assert r.get_json()["status"] == "ACTIVE"
+    assert r.get_json()["requer_consentimento_responsavel"] is False
+    enviar.assert_not_called()
+
+
 def test_aceite_sem_aceitar_termos(gestor, client, _db):
     _, token, pin = _convite_enviado(_db, gestor)
     assert _aceite(client, token, pin, aceite_termos=False).status_code == 400
