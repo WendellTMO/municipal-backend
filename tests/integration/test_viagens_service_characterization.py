@@ -602,7 +602,14 @@ def test_listar_pontos_embarque_retorna_pontos_ordenados(
     resultado = listar_pontos_embarque(str(aluno.user.id), str(viagem.id))
 
     assert [p["apelido"] for p in resultado] == ["Primeiro", "Segundo"]
-    assert resultado[0].keys() == {"ponto_id", "apelido", "latitude", "longitude", "ordem"}
+    assert resultado[0].keys() == {
+        "ponto_id",
+        "apelido",
+        "latitude",
+        "longitude",
+        "ordem",
+        "sentido",
+    }
     assert isinstance(resultado[0]["latitude"], float)
 
 

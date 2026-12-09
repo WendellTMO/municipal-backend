@@ -47,7 +47,7 @@ def test_lote_pula_so_a_viagem_que_colidiu_e_cria_as_outras(_db, gestor, rota):
     _horario_operando_em(_db, rota, alvo, hora=hora(17, 0))
     chamadas = []
 
-    def popular_colidindo_na_primeira(viagem, rota_obj):
+    def popular_colidindo_na_primeira(viagem, rota_obj, horario):
         chamadas.append(viagem)
         if len(chamadas) == 1:
             raise IntegrityError("insert", {}, Exception("uq_viagem_horario_data"))

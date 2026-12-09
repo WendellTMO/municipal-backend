@@ -60,7 +60,7 @@ def _criar_viagens_que_faltam(hoje: date) -> int:
             )
             db.session.add(viagem)
             db.session.flush()
-            _popular_dados_da_viagem(viagem, rota)
+            _popular_dados_da_viagem(viagem, rota, horario)
             criadas += 1
     db.session.commit()
     return criadas

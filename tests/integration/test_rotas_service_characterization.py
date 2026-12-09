@@ -726,6 +726,7 @@ def test_get_pontos_by_rota_retorna_pontos_ordenados(_db, gestor, rota, ponto):
         "ordem",
         "instituicao",
         "endereco",
+        "sentido",
     }
     assert resultado[0]["id"] == str(ponto.id)
 
