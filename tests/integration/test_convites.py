@@ -513,6 +513,4 @@ def test_aceite_recusa_instituicao_fora_da_rota(gestor, client, prefeitura, rota
     r = _aceite(client, token, pin, instituicao_ids=[str(fora.id)])
 
     assert r.status_code == 400
-    assert (
-        Aluno.query.count() == 0 or Aluno.query.filter_by(email="ana@exemplo.test").first() is None
-    )
+    assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
