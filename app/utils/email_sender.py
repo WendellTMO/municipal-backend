@@ -5,6 +5,7 @@ import smtplib
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
 from flask import current_app
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 SMTP_TIMEOUT_SECONDS = 10
+REMETENTE_NOME = "BusKá"
 LOGO_PATH = Path(__file__).resolve().parent.parent / "static" / "email" / "logo-buska.png"
 
 
@@ -54,8 +56,12 @@ def send_email(
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = mail_username
+    # Nome de exibição: o aluno reconhece o remetente na caixa de entrada.
+    msg["From"] = formataddr((REMETENTE_NOME, mail_username))
     msg["To"] = to
+    # Data e Message-ID explícitos: e-mail sem eles perde pontos nos filtros de spam.
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=mail_username.split("@")[-1])
     msg.attach(MIMEText(body_plain, "plain", "utf-8"))
 
     if body_html and logo_inline:

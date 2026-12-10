@@ -42,7 +42,9 @@ LIMITE_LOTE = 500
 VALIDADE_DIAS = 7
 PIN_MAX_TENTATIVAS = 5
 MAX_TENTATIVAS_ENVIO = 3
-LIMITE_ENVIO_POR_EXECUCAO = 50
+# Até 10 por minuto: rajada de dezenas de e-mails numa conta Gmail nova parece abuso e pode
+# cair no spam ou bloquear o envio por um tempo.
+LIMITE_ENVIO_POR_EXECUCAO = 10
 
 # Versão dos documentos publicados em /termos-de-uso e /politica-de-privacidade. O aceite grava
 # esta versão no convite. Troque junto com o Anexo I (histórico) dos documentos.

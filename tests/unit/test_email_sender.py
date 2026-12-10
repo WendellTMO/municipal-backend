@@ -69,3 +69,15 @@ def test_send_email_falha_smtp_propaga_sem_vazar_senha(app, caplog):
                 with pytest.raises(OSError):
                     send_email("a@b.com", "assunto", "corpo")
         assert SENHA not in caplog.text
+
+
+def test_send_email_tem_remetente_com_nome_data_e_message_id(app):
+    with app.app_context():
+        _config(app, username="contato.buska@gmail.com")
+        with patch("app.utils.email_sender.smtplib.SMTP") as smtp:
+            send_email("a@b.com", "assunto", "corpo", "<p>corpo</p>")
+        server = smtp.return_value.__enter__.return_value
+        bruto = server.sendmail.call_args.args[2]
+    assert "\nDate: " in bruto
+    assert "@gmail.com>" in bruto.split("Message-ID: ")[1].split("\n")[0]
+    assert "<contato.buska@gmail.com>" in bruto.split("From: ")[1].split("\n")[0]
