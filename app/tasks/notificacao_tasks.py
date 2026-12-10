@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 # avisa às 19h do dia anterior) e o segundo 10 minutos antes.
 ANTECEDENCIA_LEMBRETE = timedelta(hours=10)
 ANTECEDENCIA_AVISO_FINAL = timedelta(minutes=10)
+# O lembrete não sai de madrugada: a viagem das 12h avisaria às 2h. Fora dessa faixa ele espera
+# as 7h (a janela de 10 horas continua aberta até a saída).
+HORA_SEM_LEMBRETE_DESDE = 22
+HORA_SEM_LEMBRETE_ATE = 7
 
 
 def _inicio_da_viagem(viagem: Any) -> datetime:
@@ -46,6 +50,8 @@ def verificar_viagens_24h(agora: datetime | None = None):
 
     with app.app_context():
         agora = agora or datetime.now()
+        if agora.hour >= HORA_SEM_LEMBRETE_DESDE or agora.hour < HORA_SEM_LEMBRETE_ATE:
+            return
         limite = agora + ANTECEDENCIA_LEMBRETE
 
         viagens = Viagem.query.filter(
@@ -66,7 +72,12 @@ def verificar_viagens_24h(agora: datetime | None = None):
             # Viagem criada perto da saída entra na janela de 10 horas já com pouco tempo faltando.
             falta_texto = _falta_em_texto(inicio - agora)
             inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
-            if localizacao_colaborativa_service.ativa():
+            demo = localizacao_colaborativa_service.ativa()
+            # Na demo, "Vai?" só para quem ainda não respondeu (nem confirmou nem cancelou).
+            responderam = set()
+            if demo:
+                for resposta in AlunosConfirmados.query.filter_by(viagem_id=viagem.id).all():
+                    responderam.add(resposta.aluno_id)
                 titulo = "🚌 Vai?"
                 mensagem = _convite_da_vespera(viagem, inicio, agora, hora)
             else:
@@ -76,20 +87,25 @@ def verificar_viagens_24h(agora: datetime | None = None):
                     "Não se esqueça de confirmar a sua presença!"
                 )
 
+            # Marca antes de avisar e grava na hora: se algo falhar depois, a viagem não volta a
+            # mandar o mesmo push no próximo ciclo.
+            viagem.aviso_24h_enviado = True
+            try:
+                db.session.commit()
+            except Exception as e:
+                db.session.rollback()
+                logger.error(f"Erro no Job de 24h: {e}")
+                continue
+
             for insc in inscricoes:
+                if insc.aluno_id in responderam:
+                    continue
                 aluno = db.session.get(User, insc.aluno_id)
                 if aluno and getattr(aluno, "receber_notificacoes", True):
                     NotificacaoService._criar_notificacao_interna(
                         usuario_id=aluno.id, titulo=titulo, mensagem=mensagem
                     )
-
-            viagem.aviso_24h_enviado = True
-
-        try:
             db.session.commit()
-        except Exception as e:
-            db.session.rollback()
-            logger.error(f"Erro no Job de 24h: {e}")
 
 
 def _convite_da_vespera(viagem: Any, inicio: datetime, agora: datetime, hora: str) -> str:

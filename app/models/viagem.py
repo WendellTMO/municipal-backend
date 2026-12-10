@@ -181,7 +181,7 @@ class ViagemRelato(db.Model):
 class ViagemEventoAluno(db.Model):
     """Demo: o que já aconteceu com o aluno nesta viagem, para cada aviso sair uma vez só.
 
-    Tipos: "viu_mapa", "compartilhou", "previsao", "pedido" e "agradecimento".
+    Tipos: "viu_mapa", "compartilhou", "previsao", "viu_aparecer", "pedido" e "agradecimento".
     """
 
     __tablename__ = "viagem_evento_aluno"

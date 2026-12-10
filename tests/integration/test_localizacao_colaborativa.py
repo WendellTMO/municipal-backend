@@ -66,7 +66,7 @@ def _ponto(viagem, ordem):
 
 
 def _saiu_ha(viagem, minutos):
-    """Põe a saída da viagem `minutos` atrás. A previsão anda uns 1,7 minuto entre pontos."""
+    """Põe a saída da viagem `minutos` atrás. A previsão anda uns 1,2 minuto entre pontos."""
     horario = db.session.get(HorarioRota, viagem.horario_rota_id)
     horario.horario_saida = (datetime.now() - timedelta(minutes=minutos)).time()
     db.session.commit()
@@ -188,7 +188,7 @@ def test_parar_de_compartilhar_apaga_a_leitura_do_aluno(_db, ligada, prefeitura,
 
 def test_pedido_vai_so_para_quem_ja_deveria_estar_no_onibus(_db, ligada, prefeitura, rota):
     viagem = _viagem_com_pontos(prefeitura, rota)
-    _saiu_ha(viagem, 3)  # previsão: A e B já passaram, C e D ainda não
+    _saiu_ha(viagem, 3)  # previsão: A, B e C já passaram, D ainda não
     quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4, nome="Ana Souza")
     a_bordo = _aluno_confirmado(prefeitura, rota, viagem, embarque=1, destino=4)
     esperando = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
@@ -258,6 +258,7 @@ def test_previsao_avisa_uma_vez_quem_espera_no_ponto_sem_ninguem_compartilhando(
 ):
     viagem = _viagem_com_pontos(prefeitura, rota)
     _saiu_ha(viagem, 2)  # previsão do ponto B: há pouco
+    _aluno_confirmado(prefeitura, rota, viagem, embarque=1)  # quem pode estar no ônibus
     no_ponto = _aluno_confirmado(prefeitura, rota, viagem, embarque=2)
     mais_a_frente = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
 
@@ -269,6 +270,40 @@ def test_previsao_avisa_uma_vez_quem_espera_no_ponto_sem_ninguem_compartilhando(
     aviso = Notificacao.query.filter_by(usuario_id=no_ponto.id).one()
     assert aviso.titulo == "🚌 O ônibus já deveria estar chegando"
     assert Notificacao.query.filter_by(usuario_id=mais_a_frente.id).count() == 0
+
+
+def test_previsao_nao_avisa_quem_embarca_no_primeiro_ponto(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 1)  # A já passou; ninguém embarca antes de A
+    primeiro = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+
+    assert colaborativa.avisar_previsao_de_chegada() == 0
+    assert Notificacao.query.filter_by(usuario_id=primeiro.id).count() == 0
+
+
+def test_pedido_nao_vai_para_quem_espera_no_mesmo_ponto(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 6)  # A, B e C já passaram pela previsão
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=3)
+    ao_lado = _aluno_confirmado(prefeitura, rota, viagem, embarque=3)
+    a_bordo = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+
+    resposta = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+
+    assert resposta == {"avisados": 1}
+    assert Notificacao.query.filter_by(usuario_id=a_bordo.id).count() == 1
+    assert Notificacao.query.filter_by(usuario_id=ao_lado.id).count() == 0
+
+
+def test_pedido_conta_quem_embarcou_antes_da_previsao(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)  # sai agora: pela previsão, só A passou
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    em_b = _aluno_confirmado(prefeitura, rota, viagem, embarque=2)
+    _ponto(viagem, 2).visitado = True  # o ônibus adiantado já passou por B
+    db.session.commit()
+
+    assert colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id)) == {"avisados": 1}
+    assert Notificacao.query.filter_by(usuario_id=em_b.id).count() == 1
 
 
 def test_previsao_nao_avisa_quando_alguem_compartilha(_db, ligada, prefeitura, rota):
@@ -309,18 +344,132 @@ def test_quem_para_de_compartilhar_recebe_um_obrigado_com_os_colegas_que_viram(
     assert aviso.mensagem == "Obrigado! Hoje você mostrou o ônibus para 2 colegas."
 
 
-def test_onibus_saiu_so_para_quem_recebeu_a_previsao(_db, ligada, prefeitura, rota):
+def test_onibus_no_mapa_avisa_so_quem_recebeu_a_previsao_e_ainda_espera(
+    _db, ligada, prefeitura, rota, monkeypatch
+):
+    monkeypatch.setattr(colaborativa, "PERTO_DO_PONTO_M", 500)  # os pontos de teste são próximos
     viagem = _viagem_com_pontos(prefeitura, rota)
-    esperava = _aluno_confirmado(prefeitura, rota, viagem)
-    outro = _aluno_confirmado(prefeitura, rota, viagem)
-    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem)
+    esperava = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    ja_embarcou = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    outro = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    for aluno in (esperava, ja_embarcou):
+        viagens_service.registrar_evento_aluno(viagem.id, aluno.id, "previsao")
+    db.session.commit()
+
+    _enviar(quem_compartilha, viagem, -7.2355)  # entre B e C: A ficou para trás
+    _enviar(quem_compartilha, viagem, -7.2356)  # segunda leitura: não avisa de novo
+
+    aviso = Notificacao.query.filter_by(usuario_id=esperava.id).one()
+    assert aviso.titulo == "📍 Já dá para ver o ônibus"
+    assert Notificacao.query.filter_by(usuario_id=ja_embarcou.id).count() == 0
+    assert Notificacao.query.filter_by(usuario_id=outro.id).count() == 0
+
+
+def test_onibus_que_aparece_perto_do_ponto_deixa_o_aviso_para_a_chegada(
+    _db, ligada, prefeitura, rota
+):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    esperava = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
     viagens_service.registrar_evento_aluno(viagem.id, esperava.id, "previsao")
     db.session.commit()
 
-    _enviar(quem_compartilha, viagem, -7.2305)
+    _enviar(quem_compartilha, viagem, -7.2355)  # a 1 km do ponto D
 
-    assert Notificacao.query.filter_by(usuario_id=esperava.id).one().titulo == "🚌 O ônibus saiu"
-    assert Notificacao.query.filter_by(usuario_id=outro.id).count() == 0
+    titulos = [n.titulo for n in Notificacao.query.filter_by(usuario_id=esperava.id).all()]
+    assert "📍 Já dá para ver o ônibus" not in titulos
+
+
+def test_aviso_de_chegada_respeita_quem_desligou_as_notificacoes(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    avisado = _aluno_confirmado(prefeitura, rota, viagem, embarque=3)
+    silencioso = _aluno_confirmado(prefeitura, rota, viagem, embarque=3)
+    silencioso.receber_notificacoes = False
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    db.session.commit()
+
+    _enviar(quem_compartilha, viagem, -7.2355)  # B alcançado, C a 555 m
+
+    assert Notificacao.query.filter_by(usuario_id=avisado.id).one().titulo == (
+        "🚌 O Ônibus está chegando!"
+    )
+    assert Notificacao.query.filter_by(usuario_id=silencioso.id).count() == 0
+
+
+def test_pedido_de_viagem_encerrada_nao_avisa_ninguem(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 6)
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    a_bordo = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    viagem.status = StatusViagem.FINALIZADA
+    db.session.commit()
+
+    resposta = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+
+    assert resposta == {"avisados": 0, "motivo": "encerrada"}
+    assert Notificacao.query.filter_by(usuario_id=a_bordo.id).count() == 0
+
+
+def test_pedido_com_alguem_compartilhando_nao_avisa_ninguem(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 6)
+    quem_pede = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
+    a_bordo = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    compartilhando = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    _enviar(compartilhando, viagem, -7.2405)
+
+    resposta = colaborativa.pedir_localizacao(str(quem_pede.id), str(viagem.id))
+
+    assert resposta == {"avisados": 0, "motivo": "compartilhando"}
+    assert Notificacao.query.filter_by(usuario_id=a_bordo.id).count() == 0
+
+
+def test_parada_a_menos_de_100_m_conta_como_alcancada(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+
+    # 89 m antes de B: a leitura seguinte, na estrada, já poderia estar 200 m depois.
+    colaborativa._marcar_pontos_alcancados(viagem, (-7.2342, LON), datetime.now(UTC), False)
+
+    assert _visitados(viagem) == [True, True, False, False]
+
+
+def test_aviso_de_chegada_olha_alem_da_parada_que_ficou_sem_marcar(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    em_c = _aluno_confirmado(prefeitura, rota, viagem, embarque=3)
+
+    # A e B ficaram sem marcar (nenhuma leitura perto); o ônibus já está a 400 m de C.
+    viagem_obj = db.session.get(Viagem, viagem.id)
+    viagens_service.registrar_posicao_da_viagem(
+        viagem_obj, -7.2364, LON, datetime.now(UTC), {}, pontos_a_avisar=3, nao_avisar=set()
+    )
+
+    assert Notificacao.query.filter_by(usuario_id=em_c.id).one().titulo == (
+        "🚌 O Ônibus está chegando!"
+    )
+
+
+def test_quem_compartilha_nao_recebe_o_aviso_de_chegada_do_proprio_ponto(
+    _db, ligada, prefeitura, rota
+):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=3)
+
+    _enviar(quem_compartilha, viagem, -7.2355)  # já no ônibus, a 555 m de C
+
+    assert Notificacao.query.filter_by(usuario_id=quem_compartilha.id).count() == 0
+
+
+def test_previsao_espera_quando_o_onibus_sumiu_do_mapa_ha_pouco(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _saiu_ha(viagem, 2)
+    _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
+    no_ponto = _aluno_confirmado(prefeitura, rota, viagem, embarque=2)
+    viagem.motorista_gps_hora = datetime.now(UTC) - timedelta(minutes=1)
+    db.session.commit()
+
+    assert colaborativa.avisar_previsao_de_chegada() == 0
+    assert Notificacao.query.filter_by(usuario_id=no_ponto.id).count() == 0
 
 
 def test_estado_traz_o_destino_do_aluno_para_o_app_perguntar_se_chegou(

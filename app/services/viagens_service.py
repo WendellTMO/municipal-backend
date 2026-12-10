@@ -1196,10 +1196,32 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
     )
 
 
+def _avisar_chegada_no_ponto(aluno_id: Any, distancia_metros: float, ponto_nome: Any) -> None:
+    NotificacaoService._criar_notificacao_interna(
+        usuario_id=aluno_id,
+        titulo="🚌 O Ônibus está chegando!",
+        mensagem=(
+            f"O ônibus está a aproximadamente {int(distancia_metros)}m do seu ponto "
+            f"de embarque ({ponto_nome}). Prepare-se!"
+        ),
+    )
+
+
 def registrar_posicao_da_viagem(
-    viagem: Viagem, latitude: Any, longitude: Any, agora: datetime, observadores: dict
+    viagem: Viagem,
+    latitude: Any,
+    longitude: Any,
+    agora: datetime,
+    observadores: dict,
+    pontos_a_avisar: int = 1,
+    nao_avisar: set | None = None,
 ) -> dict:
-    """Grava a posição do ônibus, guarda a telemetria e avisa os alunos do próximo ponto."""
+    """Grava a posição do ônibus, guarda a telemetria e avisa os alunos dos próximos pontos.
+
+    O motorista avisa só o primeiro ponto pendente (o app dele marca as paradas). Na demo sem
+    motorista uma parada pode ficar sem marcar, então olha `pontos_a_avisar` pendentes. Quem está
+    em `nao_avisar` (já compartilha de dentro do ônibus) não recebe o aviso.
+    """
     viagem.motorista_lat = latitude
     viagem.motorista_lon = longitude
     viagem.motorista_gps_hora = agora
@@ -1222,19 +1244,22 @@ def registrar_posicao_da_viagem(
             **observadores,
         }
 
-    proximo_ponto = proximos_pontos[0]
-    ponto_geo = proximo_ponto.ponto
-
-    distancia_metros = calcular_distancia_metros(
-        float(latitude),
-        float(longitude),
-        float(ponto_geo.latitude),
-        float(ponto_geo.longitude),
-    )
-
     DISTANCIA_GATILHO = 1000
+    distancia_primeiro = None
+    avisou = False
+    for proximo_ponto in proximos_pontos[:pontos_a_avisar]:
+        ponto_geo = proximo_ponto.ponto
+        distancia_metros = calcular_distancia_metros(
+            float(latitude),
+            float(longitude),
+            float(ponto_geo.latitude),
+            float(ponto_geo.longitude),
+        )
+        if distancia_primeiro is None:
+            distancia_primeiro = distancia_metros
+        if distancia_metros > DISTANCIA_GATILHO or proximo_ponto.aviso_aproximacao_enviado:
+            continue
 
-    if distancia_metros <= DISTANCIA_GATILHO and not proximo_ponto.aviso_aproximacao_enviado:
         alunos_neste_ponto = AlunosConfirmados.query.filter_by(
             viagem_id=viagem.id, confirmacao=True, ponto_embarque_id=ponto_geo.id, embarcou=False
         ).all()
@@ -1242,14 +1267,12 @@ def registrar_posicao_da_viagem(
         data_execucao = agora + timedelta(minutes=5)
 
         for conf in alunos_neste_ponto:
-            NotificacaoService._criar_notificacao_interna(
-                usuario_id=conf.aluno_id,
-                titulo="🚌 O Ônibus está chegando!",
-                mensagem=(
-                    f"O ônibus está a aproximadamente {int(distancia_metros)}m do seu ponto "
-                    f"de embarque ({ponto_geo.apelido}). Prepare-se!"
-                ),
-            )
+            if nao_avisar and conf.aluno_id in nao_avisar:
+                continue
+            destinatario = db.session.get(User, conf.aluno_id)
+            # Quem desligou as notificações não recebe o aviso; o check-in automático segue.
+            if destinatario is not None and getattr(destinatario, "receber_notificacoes", True):
+                _avisar_chegada_no_ponto(conf.aluno_id, distancia_metros, ponto_geo.apelido)
 
             job_id = f"checkin_{viagem.id}_{conf.aluno_id}"
 
@@ -1264,16 +1287,19 @@ def registrar_posicao_da_viagem(
                 )
 
         proximo_ponto.aviso_aproximacao_enviado = True
+        avisou = True
+
+    if avisou:
         db.session.commit()
         return {
             "message": "Localização salva. Ponto próximo alcançado, notificações e auto-checkin engatilhados!",
-            "distancia_metros": int(distancia_metros),
+            "distancia_metros": int(distancia_primeiro or 0),
             **observadores,
         }
 
     return {
         "message": "Localização atualizada silenciosamente com telemetria.",
-        "distancia_metros": int(distancia_metros),
+        "distancia_metros": int(distancia_primeiro or 0),
         **observadores,
     }
 

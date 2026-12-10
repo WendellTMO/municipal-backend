@@ -56,10 +56,45 @@ def test_na_demo_o_lembrete_da_vespera_e_curto(
     assert aviso.mensagem == "Amanhã às 06:00 tem ônibus para as universidades. Vai?"
 
 
+def test_lembrete_nao_sai_de_madrugada(app, _db, aluno, rota, rota_aluno, horario_rota, motorista):
+    horario_rota.horario_saida = time(12, 0)
+    amanha = date.today() + timedelta(days=1)
+    viagem = Viagem(data=amanha, horario_rota_id=horario_rota.id, status=StatusViagem.AGENDADA)
+    _db.session.add(viagem)
+    _db.session.commit()
+    saida = datetime.combine(amanha, time(12, 0))
+
+    _rodar(app, verificar_viagens_24h, saida - timedelta(hours=9, minutes=50))  # 02:10
+    assert Notificacao.query.filter_by(usuario_id=aluno.user.id).count() == 0
+
+    _rodar(app, verificar_viagens_24h, saida - timedelta(hours=5))  # 07:00
+    assert Notificacao.query.filter_by(usuario_id=aluno.user.id).count() == 1
+
+
+def test_na_demo_o_lembrete_nao_vai_para_quem_ja_respondeu(
+    app, _db, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista, monkeypatch
+):
+    monkeypatch.setenv("LOCALIZACAO_COLABORATIVA", "1")
+    _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))
+    viagem, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
+    _db.session.add(
+        AlunosConfirmados(viagem_id=viagem.id, aluno_id=other_aluno.user.id, confirmacao=True)
+    )
+    _db.session.commit()
+
+    _rodar(app, verificar_viagens_24h, saida - timedelta(hours=9, minutes=30))
+
+    assert Notificacao.query.filter_by(usuario_id=aluno.user.id).count() == 1
+    assert Notificacao.query.filter_by(usuario_id=other_aluno.user.id).count() == 0
+
+
 def test_lembrete_de_viagem_criada_perto_da_saida_diz_o_tempo_real(
     app, _db, aluno, rota, rota_aluno, horario_rota, motorista
 ):
-    viagem, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
+    viagem, _ = _viagem_amanha_as_6h(_db, horario_rota, motorista)
+    horario_rota.horario_saida = time(18, 0)  # fora da madrugada, quando o lembrete não sai
+    _db.session.commit()
+    saida = datetime.combine(viagem.data, time(18, 0))
 
     _rodar(app, verificar_viagens_24h, saida - timedelta(minutes=12))
 

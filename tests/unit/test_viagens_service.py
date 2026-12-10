@@ -19,7 +19,9 @@ def test_atualizar_localizacao_dispara_notificacao(app):
             mock_viagem.horario_rota.rota.prefeitura_id = "P1"
             mock_viagem.id = "123e4567-e89b-12d3-a456-426614174000"
             mock_viagem.localizacao_solicitada_em = None
-            mock_db.session.get.side_effect = [mock_user, mock_viagem]
+            # Terceira leitura: o aluno do ponto, para conferir se ele quer receber o aviso.
+            mock_aluno = MagicMock(receber_notificacoes=True)
+            mock_db.session.get.side_effect = [mock_user, mock_viagem, mock_aluno]
 
             # 2. Arrange: Setup do Ponto (Forçamos o aviso_aproximacao_enviado como FALSE)
             mock_ponto_geo = MagicMock(latitude=-23.5, longitude=-46.6, apelido="Ponto Teste")
