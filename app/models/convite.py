@@ -53,6 +53,9 @@ class Convite(db.Model):
     enviado_em = db.Column(db.DateTime(timezone=True))
 
     aceito_em = db.Column(db.DateTime(timezone=True))
+    # Funil da demo: quando acertou o PIN e onde concluiu o cadastro ("site" ou "app").
+    pin_validado_em = db.Column(db.DateTime(timezone=True))
+    aceito_canal = db.Column(db.String(10))
     termos_versao = db.Column(db.String(20))
     aluno_id = db.Column(UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="SET NULL"))
 

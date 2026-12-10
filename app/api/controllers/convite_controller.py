@@ -8,6 +8,8 @@ from app.api.contracts import convite_contract
 from app.api.helpers import list_envelope
 from app.schemas.convite_schema import (
     ConviteAceiteRequestSchema,
+    ConviteCodigoAceiteRequestSchema,
+    ConviteCodigoValidarRequestSchema,
     ConviteListQuerySchema,
     ConviteListResponseSchema,
     ConviteLoteRequestSchema,
@@ -26,6 +28,8 @@ convite_response_schema = ConviteResponseSchema()
 list_response_schema = ConviteListResponseSchema()
 validar_pin_request_schema = ConviteValidarPinRequestSchema()
 aceite_request_schema = ConviteAceiteRequestSchema()
+codigo_validar_request_schema = ConviteCodigoValidarRequestSchema()
+codigo_aceite_request_schema = ConviteCodigoAceiteRequestSchema()
 
 
 @api.route("/")
@@ -88,10 +92,34 @@ class ConviteAceiteResource(Resource):
         """Público. Cria a conta do aluno a partir do convite."""
         payload = aceite_request_schema.load(request.get_json(silent=True) or {})
         aluno = convite_service.aceitar_convite(token, payload)
-        resposta = {
-            "id": str(aluno.id),
-            "email": aluno.email,
-            "status": aluno.status.value,
-            "requer_consentimento_responsavel": convite_service.exige_responsavel(aluno),
-        }
-        return resposta, 201
+        return _resposta_do_aceite(aluno), 201
+
+
+def _resposta_do_aceite(aluno: Any) -> dict[str, Any]:
+    return {
+        "id": str(aluno.id),
+        "email": aluno.email,
+        "status": aluno.status.value,
+        "requer_consentimento_responsavel": convite_service.exige_responsavel(aluno),
+    }
+
+
+@api.route("/codigo/validar")
+class ConviteCodigoValidarResource(Resource):
+    @api.doc("validar_codigo_convite")
+    @api.expect(models["codigo_validar_request"])
+    def post(self) -> tuple[dict[str, Any], int]:
+        """Público. Pelo app: e-mail e PIN do convite no lugar do link."""
+        payload = codigo_validar_request_schema.load(request.get_json(silent=True) or {})
+        return convite_service.validar_codigo(payload["email"], payload["pin"]), 200
+
+
+@api.route("/codigo/aceite")
+class ConviteCodigoAceiteResource(Resource):
+    @api.doc("aceitar_codigo_convite")
+    @api.expect(models["codigo_aceite_request"])
+    def post(self) -> tuple[dict[str, Any], int]:
+        """Público. Pelo app: cria a conta com e-mail e PIN do convite."""
+        payload = codigo_aceite_request_schema.load(request.get_json(silent=True) or {})
+        aluno = convite_service.aceitar_codigo(payload["email"], payload)
+        return _resposta_do_aceite(aluno), 201

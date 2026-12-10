@@ -10,7 +10,7 @@ from typing import Any
 
 from flask import current_app
 from marshmallow.exceptions import ValidationError as MarshmallowValidationError
-from sqlalchemy import update
+from sqlalchemy import func, update
 from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
@@ -63,6 +63,7 @@ ENDERECO_CAMPOS = {
 
 CONVITE_INVALIDO = "Convite inválido ou expirado"
 PIN_BLOQUEADO = "Muitas tentativas de PIN. Peça o reenvio do convite ao gestor."
+CODIGO_INVALIDO = "E-mail ou código incorreto. Confira o e-mail do convite."
 
 
 def _agora() -> datetime:
@@ -76,10 +77,13 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def hash_pin(token: str, pin: str) -> str:
-    """HMAC com o segredo da aplicação: um PIN de 6 dígitos não resiste a um hash simples."""
+def hash_pin(convite_id: str, pin: str) -> str:
+    """HMAC com o segredo da aplicação: um PIN de 6 dígitos não resiste a um hash simples.
+
+    Amarrado ao convite (e não ao link) para o app aceitar o cadastro só com e-mail e PIN.
+    """
     chave = current_app.config["JWT_SECRET_KEY"].encode()
-    return hmac.new(chave, f"{token}:{pin.strip()}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(chave, f"{convite_id}:{pin.strip()}".encode(), hashlib.sha256).hexdigest()
 
 
 def gerar_token_e_pin(convite: Convite) -> tuple[str, str]:
@@ -87,7 +91,7 @@ def gerar_token_e_pin(convite: Convite) -> tuple[str, str]:
     token = secrets.token_urlsafe(32)
     pin = f"{secrets.randbelow(1_000_000):06d}"
     convite.token_hash = hash_token(token)
-    convite.pin_hash = hash_pin(token, pin)
+    convite.pin_hash = hash_pin(str(convite.id), pin)
     convite.pin_tentativas = 0
     convite.expira_em = _agora() + timedelta(days=VALIDADE_DIAS)
     return token, pin
@@ -361,10 +365,12 @@ def _convite_por_token(token: str) -> Convite:
     return convite
 
 
-def _conferir_pin(convite: Convite, token: str, pin: str) -> None:
+def _conferir_pin(convite: Convite, pin: str, generico: bool = False) -> None:
+    """Confere o PIN e conta os erros. `generico`: pelo app (e-mail e PIN) o erro não diz se o
+    e-mail tem convite, para ninguém descobrir quem foi convidado."""
     if convite.pin_tentativas >= PIN_MAX_TENTATIVAS:
         raise RateLimitError(PIN_BLOQUEADO)
-    if hmac.compare_digest(convite.pin_hash or "", hash_pin(token, pin)):
+    if hmac.compare_digest(convite.pin_hash or "", hash_pin(str(convite.id), pin)):
         return
 
     # UPDATE atômico: requisições simultâneas não escapam da contagem.
@@ -378,17 +384,54 @@ def _conferir_pin(convite: Convite, token: str, pin: str) -> None:
     restantes = PIN_MAX_TENTATIVAS - tentativas
     if restantes <= 0:
         raise RateLimitError(PIN_BLOQUEADO)
+    if generico:
+        raise ValidationError(CODIGO_INVALIDO)
     raise ValidationError(
         f"PIN incorreto. Restam {restantes} tentativa(s).",
         details={"tentativas_restantes": restantes},
     )
 
 
+def _convite_por_email(email: str) -> Convite:
+    """Convite enviado e ainda válido deste e-mail. Sem ele, o mesmo erro de PIN errado."""
+    convite = (
+        Convite.query.filter(
+            func.lower(Convite.email) == (email or "").strip().lower(),
+            Convite.status == ENVIADO,
+            Convite.expira_em > _agora(),
+        )
+        .order_by(Convite.enviado_em.desc())
+        .first()
+    )
+    if convite is None:
+        raise ValidationError(CODIGO_INVALIDO)
+    return convite
+
+
+def _marcar_pin_validado(convite: Convite) -> None:
+    """Funil: quem abriu o convite e acertou o PIN, mesmo sem terminar o cadastro."""
+    if convite.pin_validado_em is None:
+        convite.pin_validado_em = _agora()
+        db.session.commit()
+
+
 def validar_pin(token: str, pin: str) -> dict[str, Any]:
     """Só depois do PIN correto devolve os dados do convite e os termos de uso."""
     convite = _convite_por_token(token)
-    _conferir_pin(convite, token, pin)
+    _conferir_pin(convite, pin)
+    _marcar_pin_validado(convite)
+    return _dados_do_convite(convite)
 
+
+def validar_codigo(email: str, pin: str) -> dict[str, Any]:
+    """Pelo app: e-mail e PIN do convite no lugar do link."""
+    convite = _convite_por_email(email)
+    _conferir_pin(convite, pin, generico=True)
+    _marcar_pin_validado(convite)
+    return _dados_do_convite(convite)
+
+
+def _dados_do_convite(convite: Convite) -> dict[str, Any]:
     return {
         "nome": convite.nome,
         "email": convite.email,
@@ -418,10 +461,21 @@ def exige_responsavel(aluno: Aluno) -> bool:
 
 
 def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
-    """Cria o Aluno a partir do convite. Maior de idade entra ACTIVE, menor aguarda o responsável."""
+    """Cria o Aluno a partir do convite (link do e-mail)."""
     convite = _convite_por_token(token)
-    _conferir_pin(convite, token, dados["pin"])
+    _conferir_pin(convite, dados["pin"])
+    return _criar_aluno_do_convite(convite, dados)
 
+
+def aceitar_codigo(email: str, dados: dict[str, Any]) -> Aluno:
+    """Cria o Aluno a partir do convite (pelo app, com e-mail e PIN)."""
+    convite = _convite_por_email(email)
+    _conferir_pin(convite, dados["pin"], generico=True)
+    return _criar_aluno_do_convite(convite, dados)
+
+
+def _criar_aluno_do_convite(convite: Convite, dados: dict[str, Any]) -> Aluno:
+    """Maior de idade entra ACTIVE, menor aguarda o responsável (salvo DISPENSAR_RESPONSAVEL)."""
     if dados.get("aceite_termos") is not True:
         raise ValidationError("É preciso aceitar os termos de uso")
     senha = validate_password(dados["senha"])
@@ -473,6 +527,10 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
 
         convite.status = ACEITO
         convite.aceito_em = agora
+        # Funil: onde o cadastro foi concluído ("site" ou "app").
+        convite.aceito_canal = dados.get("canal")
+        if convite.pin_validado_em is None:
+            convite.pin_validado_em = agora
         convite.termos_versao = TERMOS_DE_USO_VERSAO
         convite.aluno_id = aluno.id
         convite.pin_hash = None
@@ -507,6 +565,7 @@ def _montar_email(convite: Convite, link: str, pin: str, frontend_url: str) -> t
         "Abra o link e informe o código de acesso (PIN). O código é pessoal.\n"
         f"Link: {link}\n"
         f"Código de acesso (PIN): {pin}\n"
+        "Já instalou o app? Toque em Recebi um convite e digite o seu e-mail e este código.\n"
         f"O convite vale por {VALIDADE_DIAS} dias. "
         "Se você não esperava este e-mail, ignore esta mensagem.\n\n"
         "2. Instale o BusKá\n"

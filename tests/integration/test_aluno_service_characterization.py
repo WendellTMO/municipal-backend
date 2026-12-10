@@ -19,6 +19,7 @@ from app.core.exceptions import (
     NotFoundError,
     ValidationError,
 )
+from app.models.convite import PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.rota import RotaPonto
@@ -169,6 +170,19 @@ def test_auto_cadastro_instituicao_inexistente(_db):
     with pytest.raises(NotFoundError) as exc:
         auto_cadastro(signup_payload(instituicao_id=str(uuid.uuid4())))
     assert "Instituição não encontrada" in exc.value.message
+
+
+def test_auto_cadastro_de_email_convidado_manda_usar_o_convite(_db, instituicao, prefeitura):
+    _db.session.add(
+        Convite(prefeitura_id=prefeitura.id, nome="Ana", email="ana@exemplo.test", status=PENDENTE)
+    )
+    _db.session.commit()
+
+    with pytest.raises(ConflictError) as exc:
+        auto_cadastro(signup_payload(instituicao_id=str(instituicao.id), email="Ana@Exemplo.test"))
+
+    assert exc.value.field == "convite"
+    assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
 
 
 def test_auto_cadastro_email_duplicado(_db, instituicao, aluno):

@@ -56,3 +56,17 @@ class ConviteAceiteRequestSchema(BaseSchema):
         load_default=None, allow_none=True, validate=validate_optional_cpf
     )
     email_responsavel = fields.Email(load_default=None, allow_none=True)
+    canal = fields.String(
+        load_default=None, allow_none=True, validate=validate.OneOf(["site", "app"])
+    )
+
+
+class ConviteCodigoValidarRequestSchema(BaseSchema):
+    """Pelo app: e-mail e PIN do convite no lugar do link."""
+
+    email = fields.String(required=True, validate=validate.Length(min=3, max=120))
+    pin = fields.String(required=True, validate=validate.Length(min=1, max=20))
+
+
+class ConviteCodigoAceiteRequestSchema(ConviteAceiteRequestSchema):
+    email = fields.String(required=True, validate=validate.Length(min=3, max=120))

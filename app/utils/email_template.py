@@ -58,7 +58,9 @@ def passo_numerado(numero: int, titulo: str, corpo_html: str) -> str:
     )
 
 
-def _cartao_plataforma(etiqueta: str, cor: str, titulo: str, explicacao: str, corpo_html: str) -> str:
+def _cartao_plataforma(
+    etiqueta: str, cor: str, titulo: str, explicacao: str, corpo_html: str
+) -> str:
     """Quadro de uma plataforma (Android ou iPhone): faixa colorida, etiqueta, aviso e passos."""
     return (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
@@ -66,7 +68,7 @@ def _cartao_plataforma(etiqueta: str, cor: str, titulo: str, explicacao: str, co
         f'<td style="border:1px solid #D5DDEA;border-top:5px solid {cor};border-radius:12px;'
         'background-color:#FFFFFF;padding:16px 16px 6px 16px;">'
         f'<span style="display:inline-block;background-color:{cor};color:#FFFFFF;font-size:11px;'
-        'font-weight:700;letter-spacing:1px;text-transform:uppercase;border-radius:20px;'
+        "font-weight:700;letter-spacing:1px;text-transform:uppercase;border-radius:20px;"
         f'padding:3px 10px;">{escape(etiqueta)}</span>'
         f'<p style="margin:8px 0 10px 0;font-size:18px;line-height:24px;font-weight:700;color:#0F1B33;">'
         f"{escape(titulo)}</p>"
@@ -108,6 +110,12 @@ def _passos_convite(
     )
     if pin:
         passo1 += _bloco_pin(pin)
+        # O cadastro vale feito pelo link ou pelo app: quem instalou antes usa o código.
+        passo1 += (
+            '<p style="margin:0 0 12px 0;font-size:14px;line-height:21px;color:#2B3647;'
+            'text-align:center;">Já instalou o app? Toque em <strong>Recebi um convite</strong> '
+            "e digite o seu e-mail e este código.</p>"
+        )
     if validade:
         passo1 += f'<p style="{cinza}text-align:center;">{escape(validade)}</p>'
     android = _cartao_plataforma(

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from flask import current_app
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 
@@ -19,6 +20,7 @@ from app.core.exceptions import (
 )
 from app.core.transaction import transactional
 from app.models.base import db
+from app.models.convite import ENVIADO as CONVITE_ENVIADO, PENDENTE as CONVITE_PENDENTE, Convite
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.user import Aluno, Gestor, User
@@ -140,6 +142,19 @@ def record_guardian_consent(token: str) -> Aluno:
 # ─── Signup ────────────────────────────────────────────────────────────────────
 
 
+def _tem_convite_aberto(email: str) -> bool:
+    agora = datetime.now(UTC)
+    convites = Convite.query.filter(
+        func.lower(Convite.email) == email.lower(),
+        Convite.status.in_([CONVITE_PENDENTE, CONVITE_ENVIADO]),
+    ).all()
+    for convite in convites:
+        # Pendente ainda não saiu; enviado vale até expirar.
+        if convite.status == CONVITE_PENDENTE or (convite.expira_em and convite.expira_em > agora):
+            return True
+    return False
+
+
 def auto_cadastro(data: dict[str, Any]) -> Aluno:
     """
     Aluno se cadastra sozinho.
@@ -163,6 +178,12 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
 
     if db.session.query(User).filter(User.email == email).first():
         raise ConflictError("Este e-mail já está cadastrado.", field="email")
+    # Quem foi convidado conclui pelo convite (link ou código no app): sem conta duplicada e
+    # sem o link travado depois com "e-mail já cadastrado".
+    if _tem_convite_aberto(email):
+        raise ConflictError(
+            "Você tem um convite. Use o código que chegou no seu e-mail.", field="convite"
+        )
     if db.session.query(User).filter(User.cpf == cpf_clean).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
 
