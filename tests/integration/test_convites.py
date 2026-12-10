@@ -8,9 +8,10 @@ import pytest
 from app.models.convite import ACEITO, CANCELADO, ENVIADO, EXPIRADO, PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
 from app.models.geo import Endereco, Instituicao
-from app.models.rota import RotaAluno
+from app.models.rota import RotaAluno, RotaPonto
 from app.models.user import Aluno
 from app.services import convite_service
+from tests.factories.geo_factory import PontoFactory
 from tests.factories.user_factory import AlunoFactory
 
 pytestmark = pytest.mark.integration
@@ -454,3 +455,64 @@ def test_link_e_codigo_aceitam_o_mesmo_pin(gestor, client, _db):
     pelo_app = _codigo(client, "ana@exemplo.test", pin)
 
     assert pelo_link.status_code == pelo_app.status_code == 200
+
+
+# ─── O aluno escolhe as instituições no cadastro ──────────────────────────────
+
+
+def _instituicao_na_rota(_db, prefeitura, rota, nome, na_rota=True):
+    """Instituição com parada; `na_rota=False` cria a parada fora da rota."""
+    ponto = PontoFactory(prefeitura_id=prefeitura.id)
+    _db.session.add(ponto)
+    _db.session.flush()
+    inst = Instituicao(
+        nome=nome,
+        tipo=TipoInstituicao.UNIVERSIDADE_PUBLICA,
+        fonte="MANUAL_DEMO",
+        codigo_externo=nome,
+        uf="PB",
+        prefeitura_id=prefeitura.id,
+        ponto_id=ponto.id,
+    )
+    _db.session.add(inst)
+    if na_rota:
+        _db.session.add(RotaPonto(rota_id=rota.id, ponto_id=ponto.id, ordem=1))
+    _db.session.commit()
+    return inst
+
+
+def test_validar_lista_so_instituicoes_com_parada_na_rota(gestor, client, prefeitura, rota, _db):
+    central = _instituicao_na_rota(_db, prefeitura, rota, "UEPB - Central de Aulas")
+    _instituicao_na_rota(_db, prefeitura, rota, "Fora da Rota", na_rota=False)
+    _, token, pin = _convite_enviado(_db, gestor, rota_id=str(rota.id))
+
+    r = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+
+    assert r.get_json()["instituicoes_opcoes"] == [{"id": str(central.id), "nome": central.nome}]
+
+
+def test_aceite_grava_as_instituicoes_escolhidas_com_a_primeira_principal(
+    gestor, client, prefeitura, rota, _db
+):
+    senai = _instituicao_na_rota(_db, prefeitura, rota, "Senai")
+    uepb = _instituicao_na_rota(_db, prefeitura, rota, "UEPB - Educação Física")
+    _, token, pin = _convite_enviado(_db, gestor, rota_id=str(rota.id))
+
+    r = _aceite(client, token, pin, instituicao_ids=[str(uepb.id), str(senai.id)])
+
+    assert r.status_code == 201, r.get_data(as_text=True)
+    aluno = _db.session.get(Aluno, r.get_json()["id"])
+    assert aluno.instituicao_id == uepb.id
+    assert [i.id for i in aluno.instituicoes] == [uepb.id, senai.id]
+
+
+def test_aceite_recusa_instituicao_fora_da_rota(gestor, client, prefeitura, rota, _db):
+    fora = _instituicao_na_rota(_db, prefeitura, rota, "Fora da Rota", na_rota=False)
+    _, token, pin = _convite_enviado(_db, gestor, rota_id=str(rota.id))
+
+    r = _aceite(client, token, pin, instituicao_ids=[str(fora.id)])
+
+    assert r.status_code == 400
+    assert (
+        Aluno.query.count() == 0 or Aluno.query.filter_by(email="ana@exemplo.test").first() is None
+    )

@@ -59,6 +59,10 @@ class ConviteAceiteRequestSchema(BaseSchema):
     canal = fields.String(
         load_default=None, allow_none=True, validate=validate.OneOf(["site", "app"])
     )
+    # Instituições marcadas no cadastro (a primeira é a principal). Sem elas, vale a do convite.
+    instituicao_ids = fields.List(
+        fields.String(), load_default=None, allow_none=True, validate=validate.Length(max=12)
+    )
 
 
 class ConviteCodigoValidarRequestSchema(BaseSchema):

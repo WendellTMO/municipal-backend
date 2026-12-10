@@ -28,7 +28,7 @@ from app.models.convite import (
 )
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Instituicao
-from app.models.rota import Rota, RotaAluno
+from app.models.rota import Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
@@ -444,7 +444,51 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
         "pede_responsavel": not responsavel_dispensado(),
+        "instituicoes_opcoes": _opcoes_de_instituicao(convite),
     }
+
+
+def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
+    """Instituições que o aluno pode escolher no cadastro: as que têm parada na rota do convite
+    (sem rota, as da prefeitura que têm parada). As do catálogo sem ponto não servem: com elas o
+    aluno não consegue confirmar presença."""
+    consulta = Instituicao.query.filter(
+        Instituicao.prefeitura_id == convite.prefeitura_id, Instituicao.ponto_id.isnot(None)
+    )
+    if convite.rota_id:
+        pontos_da_rota = db.session.query(RotaPonto.ponto_id).filter(
+            RotaPonto.rota_id == convite.rota_id
+        )
+        consulta = consulta.filter(Instituicao.ponto_id.in_(pontos_da_rota))
+    return consulta.order_by(Instituicao.nome).all()
+
+
+def _opcoes_de_instituicao(convite: Convite) -> list[dict[str, str]]:
+    opcoes = []
+    for instituicao in _instituicoes_com_parada(convite):
+        opcoes.append({"id": str(instituicao.id), "nome": instituicao.nome})
+    return opcoes
+
+
+def _instituicoes_escolhidas(convite: Convite, dados: dict[str, Any]) -> list[Instituicao] | None:
+    """As que o aluno marcou no cadastro, na ordem (a primeira é a principal). None se ele não
+    mandou nenhuma (app antigo): vale a instituição do convite, como antes."""
+    ids = dados.get("instituicao_ids")
+    if not ids:
+        return None
+    validas: dict[str, Instituicao] = {}
+    for valida in _instituicoes_com_parada(convite):
+        validas[str(valida.id)] = valida
+    escolhidas: list[Instituicao] = []
+    for instituicao_id in ids:
+        escolhida = validas.get(str(instituicao_id))
+        if escolhida is None:
+            raise ValidationError(
+                "Escolha instituições da sua rota.", details={"field": "instituicao_ids"}
+            )
+        if escolhida not in escolhidas:
+            escolhidas.append(escolhida)
+    return escolhidas
 
 
 def responsavel_dispensado() -> bool:
@@ -491,6 +535,7 @@ def _criar_aluno_do_convite(convite: Convite, dados: dict[str, Any]) -> Aluno:
         raise ConflictError("Este e-mail já está cadastrado.", field="email")
     if User.query.filter_by(cpf=cpf).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
+    escolhidas = _instituicoes_escolhidas(convite, dados)
 
     agora = _agora()
     with transactional():
@@ -520,6 +565,11 @@ def _criar_aluno_do_convite(convite: Convite, dados: dict[str, Any]) -> Aluno:
             aluno.signup_completed_at = agora
         db.session.add(aluno)
         db.session.flush()
+        if escolhidas:
+            # A primeira marcada é a principal; as outras ficam como extras.
+            aluno.instituicao_id = escolhidas[0].id
+            # mypy vê a relationship como RelationshipProperty (igual em aluno_service).
+            aluno.instituicoes_extras = escolhidas[1:]  # type: ignore[assignment]
 
         if convite.rota_id:
             db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))
