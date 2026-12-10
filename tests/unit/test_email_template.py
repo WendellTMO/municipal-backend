@@ -27,7 +27,7 @@ def test_template_tem_botao_logo_preheader_e_link():
     assert 'href="https://buska.test/convite/abc"' in pagina
     assert "Previa do email" in pagina
     assert "Vale por 7 dias." in pagina
-    assert "mensagem automática" in pagina
+    assert "Dúvidas? É só responder este e-mail." in pagina
     assert "gestão inteligente do transporte escolar municipal" in pagina
 
 
@@ -138,3 +138,16 @@ def test_passo_numerado_escapa_titulo():
 def test_template_passos_escapam_urls():
     pagina = _html(links_app=('https://x.test/"><b>', "https://y.test/<i>"))
     assert "<b>" not in pagina and "<i>" not in pagina
+
+
+def test_rodape_convida_a_responder_com_duvidas():
+    html = montar_email_html(
+        titulo="t",
+        preheader="p",
+        saudacao="Oi",
+        paragrafos=["x"],
+        botao_texto="b",
+        botao_url="https://x",
+    )
+    assert "Dúvidas? É só responder este e-mail." in html
+    assert "não responda" not in html

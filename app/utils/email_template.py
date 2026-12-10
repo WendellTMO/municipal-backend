@@ -250,6 +250,7 @@ def montar_email_html(
         '<p style="margin:0 0 8px 0;font-size:12px;line-height:18px;color:#8593A8;">'
         "gestão inteligente do transporte escolar municipal</p>"
         '<p style="margin:0;font-size:12px;line-height:18px;color:#8593A8;">'
-        "Esta é uma mensagem automática. Por favor, não responda a este e-mail.</p>"
+        # O remetente é uma caixa lida pela equipe: resposta do aluno chega lá.
+        "Dúvidas? É só responder este e-mail.</p>"
         "</td></tr></table></td></tr></table></body></html>"
     )
