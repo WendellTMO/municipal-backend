@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import date
 
 from app.models.enum import StatusViagem, UserRole
 from app.models.notificacao import Notificacao
@@ -22,7 +22,7 @@ def test_iniciar_viagem_notifica_apenas_confirmados(app, _db, prefeitura, aluno,
         _db.session.flush()
 
         viagem = Viagem(
-            data=datetime.now(UTC).date(),
+            data=date.today(),  # data local, como o serviço (TZ do servidor); UTC vira o dia às 21h
             motorista_id=motorista.id,
             horario_rota_id=horario_rota.id,
             status=StatusViagem.AGENDADA,
