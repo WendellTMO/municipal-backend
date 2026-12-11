@@ -1,14 +1,13 @@
 """Demo: o ônibus é localizado pelos celulares dos alunos a bordo, sem o app do motorista.
 
-Só funciona com LOCALIZACAO_COLABORATIVA ligada no servidor. O envio do motorista não passa
-por aqui. A posição fundida vai para os mesmos campos que o motorista usa, então o mapa e os
+Só funciona com a chave localizacao_colaborativa ligada (tabela recurso). O envio do motorista
+não passa por aqui. A posição fundida vai para os mesmos campos que o motorista usa, então o mapa e os
 avisos de chegada dos outros alunos seguem como estão. As leituras individuais ficam na tabela
 viagem_relato e são apagadas quando a viagem acaba (ou em até 1 hora depois do último envio).
 """
 
 import logging
 import math
-import os
 import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -25,7 +24,7 @@ from app.models.viagem import (
     ViagemPonto,
     ViagemRelato,
 )
-from app.services import viagens_service
+from app.services import recursos_service, viagens_service
 from app.services.notificacao_service import NotificacaoService
 from app.utils.fusao_posicao import fundir_leituras, suavizar
 from app.utils.geo_utils import calcular_distancia_metros
@@ -61,7 +60,7 @@ PRECISAO_PADRAO_M = 30
 
 
 def ativa() -> bool:
-    return os.getenv("LOCALIZACAO_COLABORATIVA", "").lower() in ("1", "true")
+    return recursos_service.ligado(recursos_service.LOCALIZACAO_COLABORATIVA)
 
 
 def _exigir_ativa() -> None:

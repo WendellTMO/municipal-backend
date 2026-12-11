@@ -20,6 +20,7 @@ message already explains.
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-tiered-load-testing-harness.md) | Tiered load-testing harness (k6 + isolated Compose stack + OSRM stub) | Proposed |
+| [0002](0002-recursos-no-banco.md) | Chaves de recursos (feature flags) no banco | Accepted |
 
 ## Statuses
 

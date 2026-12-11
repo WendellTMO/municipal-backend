@@ -16,6 +16,10 @@ def test_verificar_viagens_24h(app):
             patch("app.tasks.notificacao_tasks.db.session.get") as mock_db_get,
             patch("app.tasks.notificacao_tasks.NotificacaoService") as mock_notificacao_service,
             patch("app.tasks.notificacao_tasks.scheduler") as mock_scheduler,
+            patch(
+                "app.tasks.notificacao_tasks.localizacao_colaborativa_service.ativa",
+                return_value=False,
+            ),
         ):
 
             mock_scheduler.app = app
@@ -52,6 +56,10 @@ def test_verificar_viagens_10min(app):
             patch("app.tasks.notificacao_tasks.db.session.get") as mock_db_get,
             patch("app.tasks.notificacao_tasks.NotificacaoService") as mock_notificacao_service,
             patch("app.tasks.notificacao_tasks.scheduler") as mock_scheduler,
+            patch(
+                "app.tasks.notificacao_tasks.localizacao_colaborativa_service.ativa",
+                return_value=False,
+            ),
         ):
 
             mock_scheduler.app = app

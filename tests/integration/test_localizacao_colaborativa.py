@@ -9,7 +9,7 @@ from app.models.geo import Ponto
 from app.models.notificacao import Notificacao
 from app.models.rota import HorarioRota, RotaAluno, RotaPonto
 from app.models.viagem import AlunosConfirmados, Viagem, ViagemPonto, ViagemRelato
-from app.services import localizacao_colaborativa_service as colaborativa, viagens_service
+from app.services import localizacao_colaborativa_service as colaborativa, recursos_service, viagens_service
 from app.tasks.notificacao_tasks import verificar_viagens_10min
 from tests.factories.user_factory import AlunoFactory
 from tests.integration.test_lembretes_viagem import _rodar
@@ -20,8 +20,8 @@ PONTOS = [(-7.230, "A"), (-7.235, "B"), (-7.240, "C"), (-7.245, "D")]
 
 
 @pytest.fixture()
-def ligada(monkeypatch):
-    monkeypatch.setenv("LOCALIZACAO_COLABORATIVA", "1")
+def ligada(_db):
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
 
 
 def _viagem_com_pontos(prefeitura, rota):

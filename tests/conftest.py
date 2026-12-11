@@ -13,6 +13,7 @@ from app import create_app
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, TipoInstituicao, UserStatus
 from app.models.geo import Instituicao, Ponto
+from app.services import recursos_service
 from tests.factories.geo_factory import PontoFactory
 from tests.factories.onibus_factory import OnibusFactory
 from tests.factories.prefeitura_factory import PrefeituraFactory
@@ -186,6 +187,7 @@ def _db(app):
         db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
         db.session.commit()
         db.create_all()
+        recursos_service.limpar_cache()
         yield db
         db.session.remove()
         db.drop_all()

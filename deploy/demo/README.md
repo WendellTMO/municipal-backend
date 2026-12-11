@@ -51,6 +51,20 @@ A publicação em `/var/www/buska-app` segue esta ordem: `buska-anterior.apk`,
 Faça backup de `~/buska-demo-release.keystore` e `~/buska-demo-keystore.pass`.
 Sem a mesma chave ninguém consegue atualizar o app por cima.
 
+## Ligar e desligar recursos da demo
+
+As chaves ficam na tabela `recurso`. Não precisa reiniciar a API: a mudança vale em até 30 segundos.
+
+```bash
+bash deploy/demo/recurso.sh                              # mostra todas
+bash deploy/demo/recurso.sh localizacao_colaborativa off # desliga
+bash deploy/demo/recurso.sh localizacao_colaborativa on  # liga
+```
+
+- `localizacao_colaborativa`: alunos compartilham a posição do ônibus. Desligada, o app esconde os
+  botões e o servidor recusa os envios.
+- `dispensar_responsavel`: menor entra sem consentimento do responsável.
+
 ## app-version.json
 
 ```json

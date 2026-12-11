@@ -31,7 +31,7 @@ from app.models.geo import Instituicao
 from app.models.rota import Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
-from app.services import aluno_service
+from app.services import aluno_service, recursos_service
 from app.utils import audit_logger, validate_cpf, validate_email, validate_password, validate_uuid
 from app.utils.email_sender import mail_configurado, send_email
 from app.utils.email_template import montar_email_html
@@ -495,9 +495,9 @@ def responsavel_dispensado() -> bool:
     """Só na demo: o menor entra como o maior de idade, sem consentimento do responsável.
 
     shortcut: a Política de Privacidade publicada ainda descreve o consentimento; desligar
-    DISPENSAR_RESPONSAVEL quando a demo acabar.
+    a chave dispensar_responsavel (tabela recurso) quando a demo acabar.
     """
-    return os.getenv("DISPENSAR_RESPONSAVEL", "").lower() in ("1", "true")
+    return recursos_service.ligado(recursos_service.DISPENSAR_RESPONSAVEL)
 
 
 def exige_responsavel(aluno: Aluno) -> bool:

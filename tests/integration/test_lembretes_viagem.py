@@ -7,6 +7,7 @@ from app.models.enum import StatusViagem
 from app.models.notificacao import Notificacao
 from app.models.rota import RotaAluno
 from app.models.viagem import AlunosConfirmados, Viagem
+from app.services import recursos_service
 from app.tasks.notificacao_tasks import verificar_viagens_10min, verificar_viagens_24h
 
 
@@ -44,9 +45,9 @@ def test_lembrete_10h_avisa_os_alunos_da_rota_dentro_da_janela(
 
 
 def test_na_demo_o_lembrete_da_vespera_e_curto(
-    app, _db, aluno, rota, rota_aluno, horario_rota, motorista, monkeypatch
+    app, _db, aluno, rota, rota_aluno, horario_rota, motorista
 ):
-    monkeypatch.setenv("LOCALIZACAO_COLABORATIVA", "1")
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
     _, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
 
     # 06:00 de amanhã avisado às 20:30 de hoje.
@@ -72,9 +73,9 @@ def test_lembrete_nao_sai_de_madrugada(app, _db, aluno, rota, rota_aluno, horari
 
 
 def test_na_demo_o_lembrete_nao_vai_para_quem_ja_respondeu(
-    app, _db, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista, monkeypatch
+    app, _db, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista
 ):
-    monkeypatch.setenv("LOCALIZACAO_COLABORATIVA", "1")
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))
     viagem, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
     _db.session.add(
