@@ -4,7 +4,7 @@ import logging
 import unicodedata
 from typing import Any
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, or_
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.core.transaction import transactional
@@ -94,6 +94,10 @@ def buscar(user_id: str, termo: str, limite: int) -> list[Instituicao]:
 
     palavras = _sem_acento(termo).split()[:PALAVRAS_MAXIMAS_BUSCA]
     da_prefeitura = Instituicao.prefeitura_id == user.prefeitura_id
+    if user.role == UserRole.ALUNO:
+        # Aluno só vê instituição com parada: as do catálogo (MEC/INEP) sem ponto não são atendidas
+        # por rota nenhuma. O gestor vê o catálogo inteiro para cadastrar paradas novas.
+        da_prefeitura = and_(da_prefeitura, Instituicao.ponto_id.isnot(None))
     nome_n = func.unaccent(func.lower(Instituicao.nome))
     sigla_n = func.unaccent(func.lower(func.coalesce(Instituicao.sigla, "")))
     alvo = nome_n + " " + sigla_n
@@ -142,8 +146,11 @@ def list_all(gestor_id: str) -> list[Instituicao]:
 
 
 def list_all_public(filters: dict[str, Any]) -> list[Instituicao]:
-    """List all institutions (public - for student registration)."""
-    query = Instituicao.query.join(Prefeitura)
+    """Instituições com parada (público, cadastro avulso do aluno).
+
+    Só as que têm ponto: as do catálogo sem parada não são atendidas por rota nenhuma.
+    """
+    query = Instituicao.query.join(Prefeitura).filter(Instituicao.ponto_id.isnot(None))
 
     search = filters.get("search")
     limit = filters.get("limit", 10)

@@ -1,9 +1,18 @@
 from app.models.enum import TipoInstituicao
-from app.models.geo import Instituicao
+from app.models.geo import Instituicao, Ponto
 from app.services import instituicao_service
 
 
-def _inst(_db, prefeitura, nome, sigla=None, codigo=None):
+def _inst(_db, prefeitura, nome, sigla=None, codigo=None, com_parada=True):
+    """Instituição da prefeitura. Por padrão com parada: o aluno só enxerga as que têm."""
+    ponto_id = None
+    if com_parada:
+        ponto = Ponto(
+            prefeitura_id=prefeitura.id, latitude=-7.2, longitude=-35.9, apelido=nome[:90]
+        )
+        _db.session.add(ponto)
+        _db.session.flush()
+        ponto_id = ponto.id
     inst = Instituicao(
         fonte="MANUAL",
         codigo_externo=codigo or nome[:25],
@@ -12,6 +21,7 @@ def _inst(_db, prefeitura, nome, sigla=None, codigo=None):
         tipo=TipoInstituicao.ESCOLA_PUBLICA,
         uf="PB",
         prefeitura_id=prefeitura.id,
+        ponto_id=ponto_id,
     )
     _db.session.add(inst)
     _db.session.commit()
@@ -128,3 +138,23 @@ def test_endpoint_valida_o_limite_e_exige_login(_db, aluno, client):
     assert aluno.client.get("/v1/instituicoes/busca?limit=999").status_code == 400
     assert aluno.client.get("/v1/instituicoes/busca?limit=0").status_code == 400
     assert client.get("/v1/instituicoes/busca?q=a").status_code in (401, 422)
+
+
+def test_aluno_so_ve_instituicao_com_parada_e_gestor_ve_todas(_db, aluno, gestor, prefeitura):
+    _inst(_db, prefeitura, "UFCG")
+    _inst(_db, prefeitura, "Universidade Federal de Campina Grande", com_parada=False)
+
+    assert _nomes(instituicao_service.buscar(str(aluno.user.id), "", 20)) == ["UFCG"]
+    assert sorted(_nomes(instituicao_service.buscar(str(gestor.user.id), "", 20))) == [
+        "UFCG",
+        "Universidade Federal de Campina Grande",
+    ]
+
+
+def test_lista_publica_do_cadastro_so_tem_instituicao_com_parada(_db, prefeitura):
+    _inst(_db, prefeitura, "Cesrei Faculdade")
+    _inst(_db, prefeitura, "Faculdade Sem Parada", com_parada=False)
+
+    nomes = _nomes(instituicao_service.list_all_public({"limit": 50}))
+    assert "Cesrei Faculdade" in nomes
+    assert "Faculdade Sem Parada" not in nomes
