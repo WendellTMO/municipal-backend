@@ -27,7 +27,7 @@ from app.models.viagem import (
 from app.services import recursos_service, viagens_service
 from app.services.notificacao_service import NotificacaoService
 from app.utils.fusao_posicao import fundir_leituras, suavizar
-from app.utils.geo_utils import calcular_distancia_metros
+from app.utils.geo_utils import calcular_distancia_metros, distancia_ate_trajeto_metros
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,10 @@ RAIO_CHEGADA_M = 100
 PERTO_DO_PONTO_M = 2000
 PONTOS_A_FRENTE = 3
 ONIBUS_AINDA_NO_MAPA = timedelta(minutes=3)
+# Leitura mais longe que isso do trajeto da viagem é de quem não está no ônibus (em casa, em outra
+# cidade). Grande de propósito: a rua se afasta da linha reta entre dois pontos e um desvio não pode
+# tirar do mapa quem está no ônibus.
+LONGE_DA_ROTA_M = 2000
 PRECISAO_PADRAO_M = 30
 
 
@@ -137,6 +141,15 @@ def _motivo_de_nao_compartilhar(viagem: Viagem, aluno: User) -> str | None:
     if agora > saida + DEPOIS_DA_SAIDA:
         return "O tempo para compartilhar esta viagem acabou."
     return None
+
+
+def _trajeto_da_viagem(viagem: Viagem) -> list[tuple[float, float]]:
+    trajeto = []
+    for parada in (
+        ViagemPonto.query.filter_by(viagem_id=viagem.id).order_by(ViagemPonto.ordem).all()
+    ):
+        trajeto.append((float(parada.ponto.latitude), float(parada.ponto.longitude)))
+    return trajeto
 
 
 def _ler_coordenadas(data: dict) -> tuple[float, float, float]:
@@ -308,6 +321,13 @@ def enviar_relato(user_id: str, viagem_id: str, data: dict) -> dict[str, Any]:
         raise ValidationError(motivo)
     latitude, longitude, precisao = _ler_coordenadas(data)
     agora = datetime.now(UTC)
+
+    distancia = distancia_ate_trajeto_metros(latitude, longitude, _trajeto_da_viagem(viagem))
+    if distancia is not None and distancia > LONGE_DA_ROTA_M:
+        # Não entra na fusão e some o que ele mandou antes, para a posição do ônibus não ficar com ele.
+        ViagemRelato.query.filter_by(viagem_id=viagem.id, aluno_id=aluno.id).delete()
+        db.session.commit()
+        return {"aceito": False, "motivo": "longe_da_rota"}
 
     relato = db.session.get(ViagemRelato, (viagem.id, aluno.id))
     if relato is None:

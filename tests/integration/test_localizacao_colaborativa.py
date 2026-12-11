@@ -9,7 +9,11 @@ from app.models.geo import Ponto
 from app.models.notificacao import Notificacao
 from app.models.rota import HorarioRota, RotaAluno, RotaPonto
 from app.models.viagem import AlunosConfirmados, Viagem, ViagemPonto, ViagemRelato
-from app.services import localizacao_colaborativa_service as colaborativa, recursos_service, viagens_service
+from app.services import (
+    localizacao_colaborativa_service as colaborativa,
+    recursos_service,
+    viagens_service,
+)
 from app.tasks.notificacao_tasks import verificar_viagens_10min
 from tests.factories.user_factory import AlunoFactory
 from tests.integration.test_lembretes_viagem import _rodar
@@ -503,3 +507,57 @@ def test_lembrete_de_10_minutos_chega_aos_alunos_mesmo_sem_motorista(
     aviso = Notificacao.query.filter_by(usuario_id=aluno.id).one()
     assert "Compartilhar localização" in aviso.mensagem
     assert db.session.get(Viagem, viagem.id).aviso_10min_enviado is True
+
+
+def _enviar_em(aluno, viagem, lat, lon, precisao=10):
+    return colaborativa.enviar_relato(
+        str(aluno.id), str(viagem.id), {"latitude": lat, "longitude": lon, "precisao": precisao}
+    )
+
+
+def test_quem_esta_longe_da_rota_nao_entra_e_o_onibus_nao_aparece(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    aluno = _aluno_confirmado(prefeitura, rota, viagem)
+
+    # 0,05 grau de longitude são uns 5,5 km a leste dos pontos.
+    resposta = _enviar_em(aluno, viagem, -7.235, LON + 0.05)
+
+    _db.session.refresh(viagem)
+    assert resposta == {"aceito": False, "motivo": "longe_da_rota"}
+    assert viagem.motorista_lat is None
+    assert viagem.status == StatusViagem.AGENDADA
+    assert ViagemRelato.query.filter_by(viagem_id=viagem.id).count() == 0
+
+
+def test_desvio_de_um_quilometro_ainda_vale(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    aluno = _aluno_confirmado(prefeitura, rota, viagem)
+
+    # 0,009 grau de longitude são uns 1 km do trajeto: dentro do limite de 2 km.
+    resposta = _enviar_em(aluno, viagem, -7.235, LON + 0.009)
+
+    assert resposta["aceito"] is True
+
+
+def test_quem_passa_a_ficar_longe_perde_a_leitura_que_tinha_mandado(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    aluno = _aluno_confirmado(prefeitura, rota, viagem)
+    assert _enviar(aluno, viagem, -7.235)["aceito"] is True
+    assert ViagemRelato.query.filter_by(viagem_id=viagem.id).count() == 1
+
+    _enviar_em(aluno, viagem, -7.235, LON + 0.05)
+
+    assert ViagemRelato.query.filter_by(viagem_id=viagem.id).count() == 0
+
+
+def test_o_aluno_longe_nao_atrapalha_quem_esta_no_onibus(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    no_onibus = _aluno_confirmado(prefeitura, rota, viagem)
+    em_casa = _aluno_confirmado(prefeitura, rota, viagem)
+
+    _enviar(no_onibus, viagem, -7.235)
+    _enviar_em(em_casa, viagem, -7.235, LON + 0.05)
+
+    _db.session.refresh(viagem)
+    assert abs(float(viagem.motorista_lat) - (-7.235)) < 0.0005
+    assert abs(float(viagem.motorista_lon) - LON) < 0.0005
