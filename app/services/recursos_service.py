@@ -12,9 +12,11 @@ from app.models.recurso import Recurso
 
 LOCALIZACAO_COLABORATIVA = "localizacao_colaborativa"
 DISPENSAR_RESPONSAVEL = "dispensar_responsavel"
+# Botão de feedback e aviso de beta-tester: parte da demo, desligados fora dela.
+BETA_TESTER = "beta_tester"
 
 # O app lê só estes. O resto é decisão do servidor.
-EXPOSTOS_AO_APP = (LOCALIZACAO_COLABORATIVA,)
+EXPOSTOS_AO_APP = (LOCALIZACAO_COLABORATIVA, BETA_TESTER)
 
 VALIDADE_S = 30
 

@@ -6,8 +6,9 @@
 ## Contexto
 
 A demo depende de dois recursos que precisam ser ligados e desligados com a API no ar:
-`localizacao_colaborativa` (alunos compartilham a posição do ônibus) e `dispensar_responsavel`
-(menor entra sem consentimento do responsável). Eles viviam em variáveis de ambiente. O container só
+`localizacao_colaborativa` (alunos compartilham a posição do ônibus), `beta_tester` (botão de
+feedback e aviso de beta-tester) e `dispensar_responsavel` (menor entra sem consentimento do
+responsável). Eles viviam em variáveis de ambiente. O container só
 recebe o ambiente quando é criado, então mudar o valor exigia recriar a API e derrubava quem estava
 no meio de uma viagem.
 

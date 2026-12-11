@@ -63,6 +63,7 @@ bash deploy/demo/recurso.sh localizacao_colaborativa on  # liga
 
 - `localizacao_colaborativa`: alunos compartilham a posição do ônibus. Desligada, o app esconde os
   botões e o servidor recusa os envios.
+- `beta_tester`: botão amarelo de feedback e aviso de beta-tester. Desligada, o app esconde os dois.
 - `dispensar_responsavel`: menor entra sem consentimento do responsável.
 
 ## app-version.json

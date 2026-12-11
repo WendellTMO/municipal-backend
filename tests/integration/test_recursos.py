@@ -40,7 +40,19 @@ def test_rota_devolve_so_o_que_o_app_le(aluno, _db):
     r = aluno.client.get("/v1/recursos")
 
     assert r.status_code == 200
-    assert r.get_json() == {"localizacao_colaborativa": True}
+    # dispensar_responsavel é decisão do servidor e não sai daqui; beta_tester sem linha vale desligado.
+    assert r.get_json() == {"localizacao_colaborativa": True, "beta_tester": False}
+
+
+def test_beta_tester_liga_e_desliga_sem_mexer_na_localizacao(aluno, _db):
+    recursos_service.definir(recursos_service.BETA_TESTER, True)
+
+    ligado = aluno.client.get("/v1/recursos").get_json()
+    recursos_service.definir(recursos_service.BETA_TESTER, False)
+    desligado = aluno.client.get("/v1/recursos").get_json()
+
+    assert ligado == {"localizacao_colaborativa": False, "beta_tester": True}
+    assert desligado == {"localizacao_colaborativa": False, "beta_tester": False}
 
 
 def test_rota_exige_login(client):
