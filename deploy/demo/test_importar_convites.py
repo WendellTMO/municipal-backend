@@ -75,3 +75,35 @@ def test_nome_digitado_pela_metade_acha_o_oficial():
     # Mais de um nome contém as palavras: não escolhe sozinho.
     inst_id, situacao, _ = imp.procurar_instituicao("Faculdade Campina", INSTITUICOES)
     assert inst_id is None or situacao == "PROVAVEL"
+
+
+ROTA = [
+    {"id": "u", "nome": "UFCG"},
+    {"id": "i", "nome": "IFPB"},
+    {"id": "n", "nome": "UNINASSAU"},
+    {"id": "c", "nome": "UEPB - Central de Aulas"},
+    {"id": "e", "nome": "UEPB - Educação Física"},
+]
+
+
+def test_nome_completo_vira_a_sigla_da_rota():
+    assert imp.procurar_instituicao("Universidade Federal de Campina Grande", ROTA)[:2] == ("u", "CERTA")
+    assert imp.procurar_instituicao("Instituto Federal da Paraíba - Campus", ROTA)[:2] == ("i", "CERTA")
+    assert imp.procurar_instituicao("Centro universitário Maurício de Nassau", ROTA)[:2] == ("n", "CERTA")
+
+
+def test_uepb_fica_em_revisao_porque_a_rota_tem_duas_paradas():
+    instituicao_id, situacao, sugestao = imp.procurar_instituicao("Universidade Estadual da Paraíba", ROTA)
+    assert instituicao_id is None
+    assert situacao == "REVISAR"
+    assert "Central de Aulas" in sugestao and "Educação Física" in sugestao
+
+
+def test_coluna_da_instituicao_nao_e_a_do_consentimento():
+    cabecalho = [
+        "Endereço de e-mail",
+        "O BusKá é um aplicativo de transporte escolar municipal. Li e aceito",
+        "Nome Completo",
+        "Qual o nome da sua Escola/Faculdade?",
+    ]
+    assert imp.achar_coluna(cabecalho, ["", "nome da sua escola", "escola"]) == 3

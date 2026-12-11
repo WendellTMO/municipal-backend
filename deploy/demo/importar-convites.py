@@ -28,6 +28,18 @@ TAMANHO_DO_LOTE = 100
 CORTE_CERTO = 0.92
 CORTE_PROVAVEL = 0.80
 
+# Nome completo ou apelido que o aluno digita -> nome da instituição da rota (já normalizado).
+# Na simulação de 10/12, metade das respostas vinha assim e não casava com a sigla cadastrada.
+SINONIMOS = [
+    ("universidade federal de campina grande", "ufcg"),
+    ("instituto federal", "ifpb"),
+    ("mauricio de nassau", "uninassau"),
+    ("nassau", "uninassau"),
+]
+# A UEPB pode ter mais de uma parada (na Galante: Central de Aulas e Educação Física) e o
+# formulário não diz qual. Com uma só, ela é a escolhida; com mais de uma, fica em revisão.
+UEPB_DIGITADA = ("uepb", "universidade estadual da paraiba")
+
 
 def sem_acento(texto):
     decomposto = unicodedata.normalize("NFKD", texto)
@@ -81,6 +93,15 @@ def procurar_instituicao(texto, instituicoes):
     nomes = {}
     for inst in instituicoes:
         nomes[normalizar(inst["nome"])] = inst
+    if any(trecho in alvo for trecho in UEPB_DIGITADA):
+        uepbs = [nome for nome in nomes if "uepb" in nome.split()]
+        if len(uepbs) == 1:
+            return nomes[uepbs[0]]["id"], "CERTA", nomes[uepbs[0]]["nome"]
+        if len(uepbs) > 1:
+            return None, "REVISAR", " ou ".join(sorted(nomes[n]["nome"] for n in uepbs))
+    for trecho, oficial in SINONIMOS:
+        if trecho in alvo and oficial in nomes:
+            return nomes[oficial]["id"], "CERTA", nomes[oficial]["nome"]
     if alvo in nomes:
         return nomes[alvo]["id"], "CERTA", nomes[alvo]["nome"]
     # O aluno costuma digitar só parte do nome oficial ("Faculdade Pitagoras"). Se todas as palavras
@@ -135,7 +156,11 @@ def ler_linhas(caminho, args):
         "nome": achar_coluna(cabecalho, [args.col_nome, "nome completo", "nome"]),
         "email": achar_coluna(cabecalho, [args.col_email, "quer usar", "e-mail", "email"]),
         "telefone": achar_coluna(cabecalho, [args.col_telefone, "telefone", "celular", "whatsapp"]),
-        "instituicao": achar_coluna(cabecalho, [args.col_instituicao, "escola", "faculdade", "instituicao"]),
+        # "nome da sua escola" antes de "escola": a pergunta de consentimento fala de "transporte
+        # escolar" e era pega no lugar da coluna da instituição.
+        "instituicao": achar_coluna(
+            cabecalho, [args.col_instituicao, "nome da sua escola", "escola", "faculdade", "instituicao"]
+        ),
     }
     faltando = [nome for nome in ("nome", "email") if colunas[nome] is None]
     if faltando:
@@ -251,7 +276,11 @@ def main():
     api = Api(args.url)
     token = api.chamar("POST", "/auth/login", None, {"email": email, "password": senha})["token"]
     resposta = api.chamar("GET", "/instituicoes", token)
-    instituicoes = resposta.get("items", resposta) if isinstance(resposta, dict) else resposta
+    todas = resposta.get("items", resposta) if isinstance(resposta, dict) else resposta
+    # Só as instituições com parada na rota: as do catálogo (MEC/INEP) não têm ponto, e o aluno
+    # com uma delas não consegue confirmar presença ("sem instituição com ponto de parada").
+    instituicoes = [inst for inst in todas if inst.get("latitude") is not None]
+    print(f"Instituições com parada na rota: {len(instituicoes)} (de {len(todas)} da prefeitura)")
 
     itens = conferir_linhas(linhas, colunas, instituicoes)
     prontos = [i for i in itens if not i["erro"]]
