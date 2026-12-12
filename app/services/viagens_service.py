@@ -1304,10 +1304,15 @@ def registrar_posicao_da_viagem(
     }
 
 
-def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
+def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = False) -> dict:
     """
     Retorna a localização atual do ônibus (GPS do motorista) para uma viagem em andamento.
     Aluno (confirmado na viagem) ou motorista da viagem podem consultar.
+
+    Viagem que ainda não está em andamento responde 400, como sempre. Com sem_erro responde 200 sem
+    posição (latitude e longitude nulas), depois de conferir o acesso: "ainda sem sinal" não é falha,
+    e o app do aluno consulta a cada poucos segundos até o ônibus aparecer. É opt-in porque apps
+    antigos tratam todo 200 como posição.
     """
     user = db.session.get(User, user_id)
     if not user:
@@ -1317,7 +1322,8 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
     if not viagem:
         raise NotFoundError("Viagem não encontrada")
 
-    if viagem.status != StatusViagem.EM_ANDAMENTO:
+    fora_de_andamento = viagem.status != StatusViagem.EM_ANDAMENTO
+    if fora_de_andamento and not sem_erro:
         raise ValidationError(
             "A localização do ônibus só está disponível enquanto a viagem está em andamento."
         )
@@ -1335,6 +1341,11 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
         raise ForbiddenError(
             "Apenas alunos confirmados ou o motorista podem consultar a localização do ônibus."
         )
+
+    if fora_de_andamento:
+        # Só chega aqui com sem_erro. Sem posição não há o que observar: nada é registrado e o app
+        # do motorista não é acordado.
+        return {"latitude": None, "longitude": None, "atualizado_em": None, "pontos_visitados": []}
 
     # A consulta do próprio motorista não conta como observador.
     if user.role != UserRole.MOTORISTA:

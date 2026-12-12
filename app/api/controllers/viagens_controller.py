@@ -249,7 +249,8 @@ class ViagemLocalizacaoResource(Resource):
     def get(self, id):
         """(Aluno/Motorista) Obtém a localização atual do ônibus (viagem em andamento)."""
         user_id = get_jwt_identity()
-        result = viagens_service.obter_localizacao_onibus(user_id, id)
+        sem_erro = request.args.get("sem_erro", "").lower() in ("1", "true")
+        result = viagens_service.obter_localizacao_onibus(user_id, id, sem_erro=sem_erro)
         return result, 200
 
 
