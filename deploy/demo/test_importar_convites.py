@@ -62,6 +62,23 @@ def test_montar_convite_so_leva_o_que_existe():
     assert imp.montar_convite(item) == {"nome": "Ana", "email": "a@b.test"}
 
 
+def test_montar_convite_leva_as_rotas_a_primeira_como_principal():
+    item = {"nome": "Ana", "email": "a@b.test", "telefone": None, "instituicao_id": None}
+    assert imp.montar_convite(item, ["r1"]) == {"nome": "Ana", "email": "a@b.test", "rota_id": "r1"}
+    assert imp.montar_convite(item, ["r1", "r2"]) == {
+        "nome": "Ana",
+        "email": "a@b.test",
+        "rota_id": "r1",
+        "rotas_extras_ids": ["r2"],
+    }
+
+
+def test_rotas_pelo_nome_acha_as_duas_de_galante_em_ordem():
+    rotas = [{"id": "2", "nome": "Galante - Beto"}, {"id": "3", "nome": "Centro"}, {"id": "1", "nome": "Galante - Alcelio"}]
+    assert [r["id"] for r in imp.rotas_pelo_nome(rotas, "galante")] == ["1", "2"]
+    assert imp.rotas_pelo_nome(rotas, "Queimadas") == []
+
+
 def test_achar_coluna_ignora_trecho_vazio_e_prefere_a_ordem_dada():
     cabecalho = ["Carimbo de data/hora", "Endereço de e-mail", "Nome completo", "E-mail que você quer usar no BusKá"]
     assert imp.achar_coluna(cabecalho, ["", "quer usar", "e-mail"]) == 3

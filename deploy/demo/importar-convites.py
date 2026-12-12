@@ -226,19 +226,33 @@ def conferir_linhas(linhas, colunas, instituicoes):
     return saida
 
 
-def montar_convite(item):
+def rotas_pelo_nome(rotas, texto):
+    """Rotas cujo nome contém o texto (sem acento nem maiúscula), em ordem de nome."""
+    achadas = []
+    for rota in sorted(rotas, key=lambda r: r["nome"]):
+        if normalizar(texto) in normalizar(rota["nome"]):
+            achadas.append(rota)
+    return achadas
+
+
+def montar_convite(item, rotas_ids=()):
     convite = {"nome": item["nome"], "email": item["email"]}
     if item["telefone"]:
         convite["telefone"] = item["telefone"]
     if item["instituicao_id"]:
         convite["instituicao_id"] = item["instituicao_id"]
+    if rotas_ids:
+        # O aluno é inscrito em todas ao aceitar o convite: uma rota por motorista.
+        convite["rota_id"] = rotas_ids[0]
+        if len(rotas_ids) > 1:
+            convite["rotas_extras_ids"] = list(rotas_ids[1:])
     return convite
 
 
-def enviar_convites(api, token, itens):
+def enviar_convites(api, token, itens, rotas_ids):
     for inicio in range(0, len(itens), TAMANHO_DO_LOTE):
         lote = itens[inicio : inicio + TAMANHO_DO_LOTE]
-        resposta = api.chamar("POST", "/convites/", token, {"convites": [montar_convite(i) for i in lote]})
+        resposta = api.chamar("POST", "/convites/", token, {"convites": [montar_convite(i, rotas_ids) for i in lote]})
         resultados = resposta.get("items", resposta) if isinstance(resposta, dict) else resposta
         for item, resultado in zip(lote, resultados):
             texto = resultado.get("resultado", "")
@@ -265,6 +279,7 @@ def main():
     p.add_argument("--col-email", default="")
     p.add_argument("--col-telefone", default="")
     p.add_argument("--col-instituicao", default="")
+    p.add_argument("--rota", default="Galante", help="os convites entram em todas as rotas cujo nome contém este texto")
     args = p.parse_args()
 
     email = os.environ.get("BUSKA_GESTOR_EMAIL")
@@ -281,6 +296,12 @@ def main():
     # com uma delas não consegue confirmar presença ("sem instituição com ponto de parada").
     instituicoes = [inst for inst in todas if inst.get("latitude") is not None]
     print(f"Instituições com parada na rota: {len(instituicoes)} (de {len(todas)} da prefeitura)")
+
+    resposta = api.chamar("GET", "/rotas/?limit=100", token)
+    rotas = rotas_pelo_nome(resposta.get("items", resposta) if isinstance(resposta, dict) else resposta, args.rota)
+    if not rotas:
+        raise SystemExit(f"Nenhuma rota com '{args.rota}' no nome. Sem rota o aluno entra no app sem viagem.")
+    print(f"Rotas dos convites: {', '.join(r['nome'] for r in rotas)}")
 
     itens = conferir_linhas(linhas, colunas, instituicoes)
     prontos = [i for i in itens if not i["erro"]]
@@ -310,7 +331,7 @@ def main():
         digitado = input(f"\nIsto vai criar {len(prontos)} convites e mandar e-mail aos alunos. Digite ENVIAR para continuar: ")
         if digitado.strip() != "ENVIAR":
             raise SystemExit("Cancelado, nada foi criado.")
-    enviar_convites(api, token, prontos)
+    enviar_convites(api, token, prontos, [r["id"] for r in rotas])
     gravar_relatorio(relatorio, itens)
     criados = sum(1 for i in prontos if i["resultado"].lower().startswith("criado"))
     print(f"\nResposta do BusKá registrada no relatório: {relatorio} ({criados} criados de {len(prontos)}).")

@@ -169,6 +169,20 @@ def _id_opcional(item: dict[str, Any], campo: str, rotulo: str, validos: set[str
     return valor
 
 
+def _lista_de_ids(item: dict[str, Any], campo: str) -> list[str]:
+    valor = item.get(campo)
+    if valor is None:
+        return []
+    if not isinstance(valor, list):
+        raise ValidationError("Rota inválida")
+    ids: list[str] = []
+    for elemento in valor:
+        if not isinstance(elemento, str):
+            raise ValidationError("Rota inválida")
+        ids.append(elemento.strip().lower())
+    return ids
+
+
 def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[str, Any]:
     email = validate_email(_texto(item, "email") or "")
 
@@ -182,6 +196,14 @@ def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[st
     if telefone is not None:
         telefone = validate_phone(telefone)
 
+    rota_id = _id_opcional(item, "rota_id", "Rota", validos["rota_id"])
+    rotas_extras_ids: list[str] = []
+    for extra in _lista_de_ids(item, "rotas_extras_ids"):
+        if extra not in validos["rota_id"]:
+            raise ValidationError("Rota inválida")
+        if extra != rota_id and extra not in rotas_extras_ids:
+            rotas_extras_ids.append(extra)
+
     return {
         "email": email,
         "nome": nome,
@@ -189,7 +211,8 @@ def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[st
         "instituicao_id": _id_opcional(
             item, "instituicao_id", "Instituição", validos["instituicao_id"]
         ),
-        "rota_id": _id_opcional(item, "rota_id", "Rota", validos["rota_id"]),
+        "rota_id": rota_id,
+        "rotas_extras_ids": rotas_extras_ids,
     }
 
 
@@ -201,6 +224,12 @@ def _linha(posicao: int, email: str, resultado: str, motivo: str = "", convite_i
         "motivo": motivo,
         "id": str(convite_id) if convite_id else None,
     }
+
+
+def _rotas_por_id(ids: list[str]) -> list[Rota]:
+    if not ids:
+        return []
+    return Rota.query.filter(Rota.id.in_(ids)).all()
 
 
 def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -231,9 +260,16 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     )
     for existente in consulta.all():
         por_email[existente.email] = existente
+    # As rotas extras entram na mesma conferência da rota principal, numa query só.
+    citadas: list[dict[str, Any]] = []
+    for item in itens:
+        citadas.append(item)
+        if isinstance(item.get("rotas_extras_ids"), list):
+            for extra in item["rotas_extras_ids"]:
+                citadas.append({"rota_id": extra})
     validos = {
         "instituicao_id": _ids_validos(Instituicao, itens, "instituicao_id", prefeitura_id),
-        "rota_id": _ids_validos(Rota, itens, "rota_id", prefeitura_id),
+        "rota_id": _ids_validos(Rota, citadas, "rota_id", prefeitura_id),
     }
 
     resultados: list[dict[str, Any]] = []
@@ -275,6 +311,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             convite.telefone = dados["telefone"]
             convite.instituicao_id = dados["instituicao_id"]
             convite.rota_id = dados["rota_id"]
+            convite.rotas_extras = _rotas_por_id(dados["rotas_extras_ids"])
             _voltar_para_fila(convite)
             db.session.add(convite)
             por_email[email] = convite
@@ -439,7 +476,7 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
         "instituicao_id": str(convite.instituicao_id) if convite.instituicao_id else None,
         "instituicao_nome": convite.instituicao.nome if convite.instituicao else None,
         "rota_id": str(convite.rota_id) if convite.rota_id else None,
-        "rota_nome": convite.rota.nome if convite.rota else None,
+        "rota_nome": " e ".join(rota.nome for rota in convite.rotas) or None,
         "endereco_campos": ENDERECO_CAMPOS,
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
@@ -455,9 +492,9 @@ def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
     consulta = Instituicao.query.filter(
         Instituicao.prefeitura_id == convite.prefeitura_id, Instituicao.ponto_id.isnot(None)
     )
-    if convite.rota_id:
+    if convite.rotas:
         pontos_da_rota = db.session.query(RotaPonto.ponto_id).filter(
-            RotaPonto.rota_id == convite.rota_id
+            RotaPonto.rota_id.in_([rota.id for rota in convite.rotas])
         )
         consulta = consulta.filter(Instituicao.ponto_id.in_(pontos_da_rota))
     return consulta.order_by(Instituicao.nome).all()
@@ -571,8 +608,8 @@ def _criar_aluno_do_convite(convite: Convite, dados: dict[str, Any]) -> Aluno:
             # mypy vê a relationship como RelationshipProperty (igual em aluno_service).
             aluno.instituicoes_extras = escolhidas[1:]  # type: ignore[assignment]
 
-        if convite.rota_id:
-            db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))
+        for rota in convite.rotas:
+            db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.id))
         aluno_service.gravar_endereco_de_moradia(aluno, dados["endereco"])
 
         convite.status = ACEITO

@@ -12,6 +12,7 @@ from app.models.rota import RotaAluno, RotaPonto
 from app.models.user import Aluno
 from app.services import convite_service, recursos_service
 from tests.factories.geo_factory import PontoFactory
+from tests.factories.rota_factory import RotaFactory
 from tests.factories.user_factory import AlunoFactory
 
 pytestmark = pytest.mark.integration
@@ -514,3 +515,64 @@ def test_aceite_recusa_instituicao_fora_da_rota(gestor, client, prefeitura, rota
 
     assert r.status_code == 400
     assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
+
+
+def _segunda_rota(_db, prefeitura, nome="Galante - Alcelio"):
+    rota = RotaFactory(
+        prefeitura_id=prefeitura.id, nome=nome, motorista_padrao_id=None, veiculo_padrao_id=None
+    )
+    _db.session.add(rota)
+    _db.session.commit()
+    return rota
+
+
+def test_convite_com_rota_extra_inscreve_o_aluno_nas_duas(gestor, client, prefeitura, rota, _db):
+    outra = _segunda_rota(_db, prefeitura)
+    convite, token, pin = _convite_enviado(
+        _db, gestor, rota_id=str(rota.id), rotas_extras_ids=[str(outra.id), str(rota.id)]
+    )
+
+    validar = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+    r = _aceite(client, token, pin)
+
+    assert validar.get_json()["rota_nome"] == f"{rota.nome} e Galante - Alcelio"
+    assert r.status_code == 201, r.get_data(as_text=True)
+    inscricoes = RotaAluno.query.filter_by(aluno_id=r.get_json()["id"]).all()
+    assert sorted(str(i.rota_id) for i in inscricoes) == sorted([str(rota.id), str(outra.id)])
+    assert convite.rota_id == rota.id
+
+
+def test_rota_extra_de_outra_prefeitura_invalida_a_linha(
+    gestor, prefeitura, other_prefeitura, rota, _db
+):
+    de_fora = _segunda_rota(_db, other_prefeitura, "Rota de outra cidade")
+
+    r = _lote(
+        gestor,
+        [
+            {
+                "nome": "Ana Souza",
+                "email": "ana@exemplo.test",
+                "rota_id": str(rota.id),
+                "rotas_extras_ids": [str(de_fora.id)],
+            }
+        ],
+    )
+
+    linha = r.get_json()["items"][0]
+    assert linha["resultado"] == "INVALIDO"
+    assert linha["motivo"] == "Rota inválida"
+
+
+def test_instituicoes_das_rotas_extras_tambem_aparecem(gestor, client, prefeitura, rota, _db):
+    outra = _segunda_rota(_db, prefeitura)
+    _instituicao_na_rota(_db, prefeitura, rota, "UFCG")
+    _instituicao_na_rota(_db, prefeitura, outra, "Unifip")
+    _, token, pin = _convite_enviado(
+        _db, gestor, rota_id=str(rota.id), rotas_extras_ids=[str(outra.id)]
+    )
+
+    validar = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+
+    nomes = [o["nome"] for o in validar.get_json()["instituicoes_opcoes"]]
+    assert sorted(nomes) == ["UFCG", "Unifip"]
