@@ -7,7 +7,7 @@ Os filtros (período, plataforma e aluno) valem para a telemetria e para os rela
 import base64
 import json
 import os
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -18,11 +18,10 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.models.base import db
 from app.models.convite import Convite
 from app.models.feedback import Feedback
-from app.models.rota import HorarioRota, Rota
 from app.models.telemetria import EventoTelemetria
 from app.models.user import Aluno, User
 from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, ViagemEventoAluno
-from app.services import recursos_service
+from app.services import painel_indicadores, recursos_service
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 MAXIMO_DE_RELATOS = 50
@@ -56,11 +55,16 @@ def resumo(
             escolhidos.append(identificador)
     desde = _inicio_do_periodo(dias)
     eventos = _eventos(escolhidos, desde, plataforma)
+    viagens = painel_indicadores.viagens_de_hoje(prefeitura_id)
     return {
+        "atencao": painel_indicadores.atencao(prefeitura_id, alunos, viagens),
+        "mapa": painel_indicadores.mapa(viagens),
+        "funil": painel_indicadores.funil(prefeitura_id, alunos),
+        "comparacao": painel_indicadores.comparacao(prefeitura_id, alunos),
         "gerado_em": datetime.now(UTC).isoformat(),
         "convites": _convites(prefeitura_id),
         "alunos": _alunos(alunos),
-        "viagens": _viagens_de_hoje(prefeitura_id),
+        "viagens": _resumo_das_viagens(viagens),
         "relatos": _relatos(prefeitura_id, desde, plataforma, aluno_id),
         "tecnico": _tecnico(eventos, nomes, com_linha_do_tempo=bool(aluno_id)),
     }
@@ -126,14 +130,7 @@ def _alunos(alunos: list[Aluno]) -> list[dict[str, Any]]:
     return linhas
 
 
-def _viagens_de_hoje(prefeitura_id: Any) -> list[dict[str, Any]]:
-    viagens = (
-        Viagem.query.join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
-        .join(Rota, HorarioRota.rota_id == Rota.id)
-        .filter(Rota.prefeitura_id == prefeitura_id, Viagem.data == date.today())
-        .order_by(HorarioRota.horario_saida)
-        .all()
-    )
+def _resumo_das_viagens(viagens: list[Viagem]) -> list[dict[str, Any]]:
     linhas = []
     for viagem in viagens:
         por_tipo: dict[str, int] = {}

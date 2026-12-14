@@ -68,3 +68,21 @@ def test_painel_resume_a_telemetria_e_filtra(client, _db, gestor, prefeitura, mo
     assert tecnico("?dias=7")["acoes"] == [{"acao": "login_ok", "vezes": 1, "pessoas": 1}]
     assert tecnico("?plataforma=web")["eventos"] == 0
     assert len(tecnico(f"?aluno={aluno.id}")["linha_do_tempo"]) == 2
+
+
+def test_painel_traz_funil_atencao_e_mapa_vazio_sem_viagem(
+    client, _db, gestor, prefeitura, monkeypatch
+):
+    monkeypatch.setenv("PAINEL_EMAIL", gestor.user.email)
+    recursos_service.definir(recursos_service.PAINEL_DEMO, True)
+    aluno = AlunoFactory(prefeitura_id=prefeitura.id)
+    _db.session.add(aluno)
+    _db.session.commit()
+
+    dados = client.get("/v1/painel/dados", headers=gestor.headers).get_json()
+
+    assert [passo["total"] for passo in dados["funil"]] == [1, 1, 1, 0, 0, 0]
+    assert {"nivel": "medio", "texto": "1 pessoa com conta nunca abriu o app."} in dados["atencao"]
+    assert dados["mapa"] is None
+    assert dados["comparacao"]["contas_hoje"] == 1
+    assert dados["comparacao"]["usaram_hoje"] == 0
