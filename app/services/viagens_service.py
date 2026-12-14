@@ -1232,11 +1232,15 @@ def registrar_posicao_da_viagem(
     db.session.add(rastro)
     db.session.commit()
 
-    proximos_pontos = (
+    sem_aluno = pontos_sem_aluno(viagem.id)
+    proximos_pontos = []
+    for parada in (
         ViagemPonto.query.filter_by(viagem_id=viagem.id, visitado=False)
         .order_by(ViagemPonto.ordem)
         .all()
-    )
+    ):
+        if parada.ponto_id not in sem_aluno:
+            proximos_pontos.append(parada)
 
     if not proximos_pontos:
         return {
@@ -1305,7 +1309,7 @@ def registrar_posicao_da_viagem(
 
 
 def pontos_sem_aluno(viagem_id: Any) -> set[Any]:
-    """Paradas de instituição em que nenhum confirmado embarca nem desce: o ônibus não passa lá.
+    """Paradas em que nenhum confirmado sobe nem desce: não entram no trajeto nem na previsão.
 
     Sem confirmados, ou com alguém sem destino marcado, não dá para saber e nada é pulado.
     """
@@ -1318,16 +1322,10 @@ def pontos_sem_aluno(viagem_id: Any) -> set[Any]:
         usados.add(conf.ponto_embarque_id)
     if not usados:
         return set()
-    instituicoes = (
-        db.session.query(Instituicao.ponto_id)
-        .join(ViagemPonto, ViagemPonto.ponto_id == Instituicao.ponto_id)
-        .filter(ViagemPonto.viagem_id == viagem_id)
-        .all()
-    )
     sobrando = set()
-    for linha in instituicoes:
-        if linha[0] not in usados:
-            sobrando.add(linha[0])
+    for parada in ViagemPonto.query.filter_by(viagem_id=viagem_id).all():
+        if parada.ponto_id not in usados:
+            sobrando.add(parada.ponto_id)
     return sobrando
 
 

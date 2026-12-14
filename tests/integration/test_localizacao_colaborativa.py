@@ -581,11 +581,25 @@ def test_instituicao_sem_aluno_confirmado_nao_segura_o_fim_da_viagem(_db, ligada
     )
     _db.session.commit()
 
-    assert viagens_service.pontos_sem_aluno(viagem.id) == {sem_ninguem}
-    for ordem in (1, 2, 3):
+    # O B (parada comum) e o D (instituição) não têm quem suba nem desça.
+    assert viagens_service.pontos_sem_aluno(viagem.id) == {_ponto(viagem, 2).ponto_id, sem_ninguem}
+    for ordem in (1, 3):
         _ponto(viagem, ordem).visitado = True
     _db.session.commit()
     _enviar(aluno, viagem, -7.240)
 
     _db.session.refresh(viagem)
     assert viagem.status == StatusViagem.FINALIZADA
+
+
+def test_parada_sem_ninguem_nao_prende_o_aviso_de_quem_embarca_depois(
+    _db, ligada, prefeitura, rota
+):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    espera = _aluno_confirmado(prefeitura, rota, viagem, embarque=4, destino=4)
+    quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=1, destino=4)
+
+    _enviar(quem_compartilha, viagem, -7.2430)  # a 220 m do ponto D
+
+    titulos = [n.titulo for n in Notificacao.query.filter_by(usuario_id=espera.id).all()]
+    assert "🚌 O Ônibus está chegando!" in titulos
