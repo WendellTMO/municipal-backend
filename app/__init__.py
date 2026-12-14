@@ -27,6 +27,7 @@ from .api.controllers.instituicao_controller import api as inst_ns
 from .api.controllers.notificacao_controller import api as notificacoes_ns
 from .api.controllers.ocorrencia_controller import api as ocorrencias_ns
 from .api.controllers.onibus_controller import api as onibus_ns
+from .api.controllers.painel_controller import api as painel_ns
 from .api.controllers.pontos_controller import api as pontos_ns
 from .api.controllers.recursos_controller import api as recursos_ns
 from .api.controllers.rotas_controller import api as rotas_ns
@@ -119,6 +120,7 @@ NAMESPACES = (
     (telemetria_ns, "/v1/telemetria"),
     (convites_ns, "/v1/convites"),
     (cep_ns, "/v1/cep"),
+    (painel_ns, "/v1/painel"),
 )
 
 

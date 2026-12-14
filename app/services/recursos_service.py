@@ -14,6 +14,8 @@ LOCALIZACAO_COLABORATIVA = "localizacao_colaborativa"
 DISPENSAR_RESPONSAVEL = "dispensar_responsavel"
 # Botão de feedback e aviso de beta-tester: parte da demo, desligados fora dela.
 BETA_TESTER = "beta_tester"
+# Página /v1/painel, para acompanhar a demo. Quem abre é definido por PAINEL_EMAIL.
+PAINEL_DEMO = "painel_demo"
 
 # O app lê só estes. O resto é decisão do servidor.
 EXPOSTOS_AO_APP = (LOCALIZACAO_COLABORATIVA, BETA_TESTER)
