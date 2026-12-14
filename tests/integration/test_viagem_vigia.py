@@ -2,10 +2,12 @@
 
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from app.models.enum import StatusViagem
 from app.models.notificacao import Notificacao
 from app.models.viagem import TelemetriaViagem, Viagem
+from app.services import recursos_service
 from app.tasks.andamento_tasks import vigiar_viagens_em_andamento
 
 AGORA = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
@@ -117,3 +119,31 @@ def test_nao_encerra_antes_de_5_horas(app, _db, horario_rota, motorista):
 
     assert _rodar(app, _db) == {"encerradas": 0, "avisadas": 0}
     assert _db.session.get(Viagem, viagem.id).status == StatusViagem.EM_ANDAMENTO
+
+
+def test_viagem_so_de_alunos_encerra_apos_30_minutos_sem_compartilhar(
+    app, _db, horario_rota, motorista
+):
+    saida = AGORA.astimezone(ZoneInfo("America/Sao_Paulo")) - timedelta(minutes=90)
+    horario_rota.horario_saida = saida.time()
+    viagem = _viagem_em_andamento(_db, horario_rota, motorista, timedelta(minutes=90))
+    viagem.data = saida.date()
+    viagem.motorista_id = None
+    viagem.motorista_gps_hora = AGORA - timedelta(minutes=40)
+    _db.session.commit()
+
+    # Fora da demo nada muda.
+    _rodar(app, _db)
+    assert viagem.status == StatusViagem.EM_ANDAMENTO
+
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
+    viagem.motorista_gps_hora = AGORA - timedelta(minutes=10)
+    _db.session.commit()
+    _rodar(app, _db)
+    assert viagem.status == StatusViagem.EM_ANDAMENTO
+
+    viagem.motorista_gps_hora = AGORA - timedelta(minutes=40)
+    _db.session.commit()
+    _rodar(app, _db)
+    assert viagem.status == StatusViagem.FINALIZADA
+    assert viagem.fim_real == AGORA - timedelta(minutes=40)
