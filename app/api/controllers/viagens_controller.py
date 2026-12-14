@@ -16,7 +16,6 @@ from app.schemas.viagem_schema import (
     ViagemAcaoRequestSchema,
     ViagemAgendaAlunoListResponseSchema,
     ViagemAgendaQuerySchema,
-    ViagemMinhasQuerySchema,
     ViagemAlunoConfirmacaoResponseSchema,
     ViagemCancelarRequestSchema,
     ViagemChegadasRequestSchema,
@@ -26,6 +25,7 @@ from app.schemas.viagem_schema import (
     ViagemListResponseSchema,
     ViagemLoteRequestSchema,
     ViagemLoteResponseSchema,
+    ViagemMinhasQuerySchema,
     ViagemPontoCreateRequestSchema,
     ViagemResponseSchema,
 )

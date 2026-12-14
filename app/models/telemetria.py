@@ -25,4 +25,6 @@ class EventoTelemetria(db.Model):
     dispositivo = db.Column(db.String(100))
     versao_so = db.Column(db.String(40))
     ocorrido_em = db.Column(db.DateTime(timezone=True), nullable=False)
-    recebido_em = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
+    recebido_em = db.Column(
+        db.DateTime(timezone=True), nullable=False, server_default=db.func.now()
+    )

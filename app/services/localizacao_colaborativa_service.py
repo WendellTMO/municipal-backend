@@ -234,11 +234,15 @@ def _marcar_pontos_alcancados(
     viagem: Viagem, posicao: tuple[float, float], agora: datetime, primeira: bool
 ) -> None:
     """Marca como visitados os pontos que o ônibus alcançou, para o aviso seguir adiante."""
-    pendentes = (
+    sem_aluno = viagens_service.pontos_sem_aluno(viagem.id)
+    pendentes = []
+    for parada in (
         ViagemPonto.query.filter_by(viagem_id=viagem.id, visitado=False)
         .order_by(ViagemPonto.ordem)
         .all()
-    )
+    ):
+        if parada.ponto_id not in sem_aluno:
+            pendentes.append(parada)
     if not pendentes:
         return
 
@@ -273,7 +277,11 @@ def _marcar_pontos_alcancados(
 
 
 def _finalizar_se_chegou(viagem: Viagem, agora: datetime) -> None:
-    faltam = ViagemPonto.query.filter_by(viagem_id=viagem.id, visitado=False).count()
+    sem_aluno = viagens_service.pontos_sem_aluno(viagem.id)
+    faltam = 0
+    for parada in ViagemPonto.query.filter_by(viagem_id=viagem.id, visitado=False).all():
+        if parada.ponto_id not in sem_aluno:
+            faltam += 1
     if faltam > 0 or viagem.status != StatusViagem.EM_ANDAMENTO:
         return
     viagem.status = StatusViagem.FINALIZADA

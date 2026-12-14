@@ -1304,6 +1304,33 @@ def registrar_posicao_da_viagem(
     }
 
 
+def pontos_sem_aluno(viagem_id: Any) -> set[Any]:
+    """Paradas de instituição em que nenhum confirmado embarca nem desce: o ônibus não passa lá.
+
+    Sem confirmados, ou com alguém sem destino marcado, não dá para saber e nada é pulado.
+    """
+    confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem_id, confirmacao=True).all()
+    usados = set()
+    for conf in confirmados:
+        if conf.ponto_destino_id is None:
+            return set()
+        usados.add(conf.ponto_destino_id)
+        usados.add(conf.ponto_embarque_id)
+    if not usados:
+        return set()
+    instituicoes = (
+        db.session.query(Instituicao.ponto_id)
+        .join(ViagemPonto, ViagemPonto.ponto_id == Instituicao.ponto_id)
+        .filter(ViagemPonto.viagem_id == viagem_id)
+        .all()
+    )
+    sobrando = set()
+    for linha in instituicoes:
+        if linha[0] not in usados:
+            sobrando.add(linha[0])
+    return sobrando
+
+
 def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = False) -> dict:
     """
     Retorna a localização atual do ônibus (GPS do motorista) para uma viagem em andamento.
@@ -1342,10 +1369,20 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = Fals
             "Apenas alunos confirmados ou o motorista podem consultar a localização do ônibus."
         )
 
+    ignorados: list[str] = []
+    for ponto_id in pontos_sem_aluno(viagem.id):
+        ignorados.append(str(ponto_id))
+
     if fora_de_andamento:
         # Só chega aqui com sem_erro. Sem posição não há o que observar: nada é registrado e o app
         # do motorista não é acordado.
-        return {"latitude": None, "longitude": None, "atualizado_em": None, "pontos_visitados": []}
+        return {
+            "latitude": None,
+            "longitude": None,
+            "atualizado_em": None,
+            "pontos_visitados": [],
+            "pontos_sem_aluno": ignorados,
+        }
 
     # A consulta do próprio motorista não conta como observador.
     if user.role != UserRole.MOTORISTA:
@@ -1372,6 +1409,7 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = Fals
             viagem.motorista_gps_hora.isoformat() if viagem.motorista_gps_hora else None
         ),
         "pontos_visitados": pontos_visitados,
+        "pontos_sem_aluno": ignorados,
     }
 
 

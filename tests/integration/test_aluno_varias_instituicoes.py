@@ -33,9 +33,7 @@ def test_varias_instituicoes_primeira_vira_principal(_db, prefeitura, aluno_ativ
     a = _nova_instituicao(_db, prefeitura, "A", "Escola A")
     b = _nova_instituicao(_db, prefeitura, "B", "Escola B")
 
-    resp = aluno_ativo.client.put(
-        "/v1/alunos/me", json={"instituicao_ids": [str(a.id), str(b.id)]}
-    )
+    resp = aluno_ativo.client.put("/v1/alunos/me", json={"instituicao_ids": [str(a.id), str(b.id)]})
 
     assert resp.status_code == 200, resp.get_data(as_text=True)
     corpo = resp.get_json()
@@ -48,9 +46,7 @@ def test_remover_extra_e_repetidas(_db, prefeitura, aluno_ativo):
     b = _nova_instituicao(_db, prefeitura, "B", "Escola B")
     aluno_ativo.client.put("/v1/alunos/me", json={"instituicao_ids": [str(a.id), str(b.id)]})
 
-    resp = aluno_ativo.client.put(
-        "/v1/alunos/me", json={"instituicao_ids": [str(b.id), str(b.id)]}
-    )
+    resp = aluno_ativo.client.put("/v1/alunos/me", json={"instituicao_ids": [str(b.id), str(b.id)]})
 
     corpo = resp.get_json()
     assert corpo["instituicao_id"] == str(b.id)

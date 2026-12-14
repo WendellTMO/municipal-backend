@@ -39,7 +39,12 @@ def test_feedback_sucesso_grava_usuario_e_prefeitura_do_token(aluno, prefeitura)
 
 @pytest.mark.integration
 def test_feedback_grava_aparelho_e_versao_do_sistema(aluno):
-    r = _post(aluno.client, plataforma="android", dispositivo="samsung SM-S911B", versao_so="Android 14 (API 34)")
+    r = _post(
+        aluno.client,
+        plataforma="android",
+        dispositivo="samsung SM-S911B",
+        versao_so="Android 14 (API 34)",
+    )
     assert r.status_code == 201, r.get_data(as_text=True)
 
     row = db.session.get(Feedback, r.get_json()["id"])

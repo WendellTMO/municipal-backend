@@ -4,7 +4,13 @@ from datetime import UTC, datetime
 
 from app.models.viagem import AlunosConfirmados, ViagemEventoAluno
 
-SEM_POSICAO = {"latitude": None, "longitude": None, "atualizado_em": None, "pontos_visitados": []}
+SEM_POSICAO = {
+    "latitude": None,
+    "longitude": None,
+    "atualizado_em": None,
+    "pontos_visitados": [],
+    "pontos_sem_aluno": [],
+}
 
 
 def test_sem_sem_erro_viagem_agendada_continua_400(motorista, viagem_futura_agendada_com_motorista):

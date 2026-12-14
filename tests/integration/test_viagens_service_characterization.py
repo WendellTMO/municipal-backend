@@ -521,10 +521,20 @@ def test_cancelar_presenca_avisa_o_motorista_e_diz_quando_a_parada_fica_sem_ning
     comum = _ponto(_db, prefeitura.id, -23.6, -46.7, "Praça")
     viagem = viagem_futura_agendada_com_motorista
     _confirmacao(
-        _db, viagem, aluno.user.id, confirmacao=True, ponto_embarque_id=comum.id, ponto_destino_id=sozinho.id
+        _db,
+        viagem,
+        aluno.user.id,
+        confirmacao=True,
+        ponto_embarque_id=comum.id,
+        ponto_destino_id=sozinho.id,
     )
     _confirmacao(
-        _db, viagem, other_aluno.user.id, confirmacao=True, ponto_embarque_id=comum.id, ponto_destino_id=comum.id
+        _db,
+        viagem,
+        other_aluno.user.id,
+        confirmacao=True,
+        ponto_embarque_id=comum.id,
+        ponto_destino_id=comum.id,
     )
 
     confirmar_presenca_aluno(str(aluno.user.id), str(viagem.id), {"confirmacao": False})
@@ -1406,6 +1416,7 @@ def test_obter_localizacao_sem_gps_devolve_nulos(
         "longitude": None,
         "atualizado_em": None,
         "pontos_visitados": [],
+        "pontos_sem_aluno": [],
     }
 
 

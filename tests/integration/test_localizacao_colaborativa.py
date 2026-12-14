@@ -4,8 +4,8 @@ import pytest
 
 from app.core.exceptions import NotFoundError, ValidationError
 from app.models.base import db
-from app.models.enum import StatusViagem
-from app.models.geo import Ponto
+from app.models.enum import StatusViagem, TipoInstituicao
+from app.models.geo import Instituicao, Ponto
 from app.models.notificacao import Notificacao
 from app.models.rota import HorarioRota, RotaAluno, RotaPonto
 from app.models.viagem import AlunosConfirmados, Viagem, ViagemPonto, ViagemRelato
@@ -561,3 +561,31 @@ def test_o_aluno_longe_nao_atrapalha_quem_esta_no_onibus(_db, ligada, prefeitura
     _db.session.refresh(viagem)
     assert abs(float(viagem.motorista_lat) - (-7.235)) < 0.0005
     assert abs(float(viagem.motorista_lon) - LON) < 0.0005
+
+
+def test_instituicao_sem_aluno_confirmado_nao_segura_o_fim_da_viagem(_db, ligada, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    aluno = _aluno_confirmado(prefeitura, rota, viagem, embarque=1, destino=3)
+    # O ponto D é de uma instituição em que ninguém confirmado desce.
+    sem_ninguem = _ponto(viagem, 4).ponto_id
+    _db.session.add(
+        Instituicao(
+            nome="Sem ninguém",
+            fonte="MANUAL",
+            codigo_externo="sem-ninguem",
+            tipo=TipoInstituicao.UNIVERSIDADE_PUBLICA,
+            uf="PB",
+            prefeitura_id=prefeitura.id,
+            ponto_id=sem_ninguem,
+        )
+    )
+    _db.session.commit()
+
+    assert viagens_service.pontos_sem_aluno(viagem.id) == {sem_ninguem}
+    for ordem in (1, 2, 3):
+        _ponto(viagem, ordem).visitado = True
+    _db.session.commit()
+    _enviar(aluno, viagem, -7.240)
+
+    _db.session.refresh(viagem)
+    assert viagem.status == StatusViagem.FINALIZADA

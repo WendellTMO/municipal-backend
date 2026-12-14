@@ -99,7 +99,8 @@ def test_nao_enxerga_viagem_de_outro_motorista(other_motorista, viagens):
 
 
 @pytest.mark.parametrize(
-    "consulta", ["limit=0", "limit=101", "offset=-1", "periodo=tudo", "viagem_id=abc", "rota_id=abc"]
+    "consulta",
+    ["limit=0", "limit=101", "offset=-1", "periodo=tudo", "viagem_id=abc", "rota_id=abc"],
 )
 def test_parametros_invalidos_sao_recusados(motorista, consulta):
     assert motorista.client.get(f"{URL}?{consulta}").status_code == 400

@@ -2,8 +2,6 @@
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from app.models.telemetria import EventoTelemetria
 
 CONTEXTO = {
@@ -17,17 +15,22 @@ CONTEXTO = {
 
 def _enviar(actor, eventos, contexto=None):
     return actor.client.post(
-        "/v1/telemetria", json={"contexto": CONTEXTO if contexto is None else contexto, "eventos": eventos}
+        "/v1/telemetria",
+        json={"contexto": CONTEXTO if contexto is None else contexto, "eventos": eventos},
     )
 
 
 def test_grava_evento_valido_com_papel_e_contexto(aluno, _db):
     agora_ms = int(datetime.now(UTC).timestamp() * 1000)
-    r = _enviar(aluno, [{"tipo": "tela", "nome": "DashboardAluno", "props": {"ms": 340}, "em": agora_ms}])
+    r = _enviar(
+        aluno, [{"tipo": "tela", "nome": "DashboardAluno", "props": {"ms": 340}, "em": agora_ms}]
+    )
     # nome em maiúsculas é recusado: o app manda em minúsculas
     assert r.get_json() == {"aceitos": 0, "descartados": 1}
 
-    r = _enviar(aluno, [{"tipo": "tela", "nome": "dashboard_aluno", "props": {"ms": 340}, "em": agora_ms}])
+    r = _enviar(
+        aluno, [{"tipo": "tela", "nome": "dashboard_aluno", "props": {"ms": 340}, "em": agora_ms}]
+    )
     assert r.status_code == 200
     assert r.get_json() == {"aceitos": 1, "descartados": 0}
 
@@ -67,7 +70,11 @@ def test_props_so_aceita_valor_simples_e_corta_o_resto(aluno):
     assert evento.props["ok"] is True
     assert evento.props["ms"] == 12.5
     assert len(evento.props["tela"]) == 120
-    assert "aninhado" not in evento.props and "lista" not in evento.props and "Chave Ruim" not in evento.props
+    assert (
+        "aninhado" not in evento.props
+        and "lista" not in evento.props
+        and "Chave Ruim" not in evento.props
+    )
 
 
 def test_hora_absurda_do_aparelho_vira_a_hora_de_chegada(aluno):
@@ -91,6 +98,16 @@ def test_exige_login_e_sessao(client, aluno):
 
 def test_aceita_toque_com_celula_e_contagem(aluno, _db):
     agora_ms = int(datetime.now(UTC).timestamp() * 1000)
-    r = _enviar(aluno, [{"tipo": "toque", "nome": "dashboard_aluno", "props": {"celula": "c2r7", "n": 5}, "em": agora_ms}])
+    r = _enviar(
+        aluno,
+        [
+            {
+                "tipo": "toque",
+                "nome": "dashboard_aluno",
+                "props": {"celula": "c2r7", "n": 5},
+                "em": agora_ms,
+            }
+        ],
+    )
     assert r.get_json() == {"aceitos": 1, "descartados": 0}
     assert EventoTelemetria.query.one().props == {"celula": "c2r7", "n": 5}

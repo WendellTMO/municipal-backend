@@ -107,4 +107,3 @@ class AuthResetPassword(Resource):
             raise ValidationError("As senhas não coincidem")
         auth_service.reset_password(token, new_password)
         return {"message": "Senha redefinida com sucesso. Faça login com a nova senha."}, 200
-

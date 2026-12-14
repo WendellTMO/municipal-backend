@@ -46,7 +46,9 @@ def cenario_p2(_db, other_prefeitura, other_motorista):
     )
     _db.session.add(instituicao)
     _db.session.add(RotaPonto(rota_id=rota.id, ponto_id=ponto.id, ordem=1))
-    horario = HorarioRota(rota_id=rota.id, horario_saida=__import__("datetime").time(7, 0), sentido=SentidoViagem.IDA)
+    horario = HorarioRota(
+        rota_id=rota.id, horario_saida=__import__("datetime").time(7, 0), sentido=SentidoViagem.IDA
+    )
     _db.session.add(horario)
     _db.session.flush()
     viagem = Viagem(
@@ -226,9 +228,12 @@ def test_aluno_de_uma_terceira_prefeitura_nao_entra_na_rota_fechada(
 def test_so_gestor_liga_a_abertura_e_so_da_propria_prefeitura(
     _db, aluno, gestor, other_gestor, prefeitura, other_prefeitura
 ):
-    assert aluno.client.patch(
-        "/v1/rotas/abertura-municipal", json={"aceita_alunos_de_fora": True}
-    ).status_code == 403
+    assert (
+        aluno.client.patch(
+            "/v1/rotas/abertura-municipal", json={"aceita_alunos_de_fora": True}
+        ).status_code
+        == 403
+    )
 
     resp = gestor.client.patch("/v1/rotas/abertura-municipal", json={"aceita_alunos_de_fora": True})
 

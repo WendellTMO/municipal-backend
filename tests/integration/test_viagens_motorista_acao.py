@@ -34,7 +34,9 @@ def test_controlar_viagem_iniciar_success(motorista, viagem_hoje_agendada_com_mo
     assert r.get_json()["horario_fim"] is None
 
 
-def test_controlar_viagem_iniciar_de_outro_dia_e_recusada(motorista, viagem_futura_agendada_com_motorista):
+def test_controlar_viagem_iniciar_de_outro_dia_e_recusada(
+    motorista, viagem_futura_agendada_com_motorista
+):
     r = motorista.client.put(
         f"/v1/viagens/{viagem_futura_agendada_com_motorista.id}/acao",
         json={"acao": "INICIAR"},
