@@ -17,8 +17,8 @@ from app.models.base import db
 from app.models.enum import SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao
 from app.models.rota import RotaAluno, pontos_no_sentido
-from app.schemas.common import BaseSchema
 from app.models.user import User
+from app.schemas.common import BaseSchema
 from app.schemas.validators import validate_uuid4
 
 # -------------------------

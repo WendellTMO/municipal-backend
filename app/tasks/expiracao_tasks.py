@@ -42,5 +42,7 @@ def cancelar_viagens_nao_realizadas(agora: datetime | None = None) -> int:
 
         if canceladas:
             db.session.commit()
-            logger.info("Job de expiração: %s viagem(ns) cancelada(s) por não realização.", canceladas)
+            logger.info(
+                "Job de expiração: %s viagem(ns) cancelada(s) por não realização.", canceladas
+            )
         return canceladas

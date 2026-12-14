@@ -237,7 +237,9 @@ MAX_FALHAS_TROCA_SENHA = 5
 BLOQUEIO_TROCA_SENHA = timedelta(minutes=15)
 
 
-def alterar_senha(user_id: str, senha_atual: str, nova_senha: str, confirmacao: str) -> dict[str, Any]:
+def alterar_senha(
+    user_id: str, senha_atual: str, nova_senha: str, confirmacao: str
+) -> dict[str, Any]:
     """Troca a senha de quem já está logado.
 
     Pede a senha atual (quem pegou um celular desbloqueado não troca a senha), trava depois de
@@ -313,7 +315,7 @@ def _avisar_troca_de_senha_por_email(user: User, quando: datetime) -> None:
             body_plain=(
                 f"Olá, {user.nome}.\n\n"
                 f"A senha da sua conta no BusKá foi alterada em {hora}.\n\n"
-                "Se foi você, não precisa fazer nada. Se não foi, use \"Esqueci a senha\" na tela de "
+                'Se foi você, não precisa fazer nada. Se não foi, use "Esqueci a senha" na tela de '
                 "entrada para criar uma nova e avise o gestor municipal.\n\n"
                 "Equipe BusKá"
             ),
@@ -324,10 +326,12 @@ def _avisar_troca_de_senha_por_email(user: User, quando: datetime) -> None:
                 paragrafos=[
                     f"A senha da sua conta no BusKá foi alterada em {hora}.",
                     "Se foi você, não precisa fazer nada. Se não foi, use "
-                    "\"Esqueci a senha\" na tela de entrada para criar uma nova e avise o gestor municipal.",
+                    '"Esqueci a senha" na tela de entrada para criar uma nova e avise o gestor municipal.',
                 ],
                 botao_texto="Abrir o BusKá",
-                botao_url=(current_app.config.get("FRONTEND_URL") or "https://buska.lsd.ufcg.edu.br"),
+                botao_url=(
+                    current_app.config.get("FRONTEND_URL") or "https://buska.lsd.ufcg.edu.br"
+                ),
             ),
             logo_inline=True,
         )

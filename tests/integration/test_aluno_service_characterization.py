@@ -22,8 +22,9 @@ from app.core.exceptions import (
 from app.models.convite import PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
-from app.models.rota import RotaPonto
+from app.models.rota import RotaAluno, RotaPonto
 from app.models.user import Aluno
+from app.services import recursos_service
 from app.services.aluno_service import (
     aprovar_aluno,
     auto_cadastro,
@@ -646,3 +647,26 @@ def test_aprovar_aluno_status_errado(_db, gestor, aluno_ativo):
     with pytest.raises(ValidationError) as exc:
         aprovar_aluno(str(gestor.user.id), str(aluno_ativo.user.id))
     assert "não está aguardando aprovação" in exc.value.message
+
+
+def test_auto_cadastro_de_menor_na_demo_entra_direto_e_nas_rotas_da_instituicao(
+    _db, instituicao, prefeitura, rota
+):
+    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, True)
+    ponto = Ponto(prefeitura_id=prefeitura.id, latitude=-7.23, longitude=-35.88, apelido="Escola")
+    _db.session.add(ponto)
+    _db.session.flush()
+    instituicao.ponto_id = ponto.id
+    _db.session.add(RotaPonto(rota_id=rota.id, ponto_id=ponto.id, ordem=1))
+    _db.session.commit()
+
+    aluno = auto_cadastro(
+        signup_payload(
+            instituicao_id=str(instituicao.id),
+            data_nascimento=date.today() - timedelta(days=365 * 16),
+        )
+    )
+
+    assert aluno.status == UserStatus.ACTIVE
+    assert aluno.guardian_token is None
+    assert RotaAluno.query.filter_by(aluno_id=aluno.id, rota_id=rota.id).count() == 1

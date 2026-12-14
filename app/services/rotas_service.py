@@ -475,8 +475,8 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
                     raise ForbiddenError(f"O ponto {ponto_id} pertence a outra prefeitura")
 
                 novo_rota_ponto = RotaPonto(
-                        rota_id=rota.id, ponto_id=ponto_id, ordem=ordem, sentido=sentido
-                    )
+                    rota_id=rota.id, ponto_id=ponto_id, ordem=ordem, sentido=sentido
+                )
                 db.session.add(novo_rota_ponto)
 
             # Case 2: Create new point with coordinates

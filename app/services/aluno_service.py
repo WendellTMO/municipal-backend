@@ -23,7 +23,9 @@ from app.models.base import db
 from app.models.convite import ENVIADO as CONVITE_ENVIADO, PENDENTE as CONVITE_PENDENTE, Convite
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
+from app.models.rota import Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, Gestor, User
+from app.services import recursos_service
 from app.services.notificacao_service import NotificacaoService
 from app.utils import audit_logger, validate_cpf, validate_email, validate_password
 from app.utils.email_sender import send_email
@@ -155,6 +157,23 @@ def _tem_convite_aberto(email: str) -> bool:
     return False
 
 
+def _inscrever_nas_rotas_da_instituicao(aluno: Aluno, instituicao: Instituicao) -> None:
+    """Inscreve o aluno nas rotas da prefeitura que têm a parada da instituição."""
+    if instituicao.ponto_id is None:
+        return
+    rotas = (
+        db.session.query(Rota.id)
+        .join(RotaPonto, RotaPonto.rota_id == Rota.id)
+        .filter(
+            Rota.prefeitura_id == aluno.prefeitura_id, RotaPonto.ponto_id == instituicao.ponto_id
+        )
+        .distinct()
+        .all()
+    )
+    for linha in rotas:
+        db.session.add(RotaAluno(rota_id=linha[0], aluno_id=aluno.id))
+
+
 def auto_cadastro(data: dict[str, Any]) -> Aluno:
     """
     Aluno se cadastra sozinho.
@@ -235,11 +254,20 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
         db.session.add(novo_aluno)
         db.session.flush()  # get novo_aluno.id before checking is_minor
 
-        if novo_aluno.is_minor:
+        # Só na demo (chave dispensar_responsavel): o menor entra direto e todos já ficam nas rotas
+        # que param na instituição, como quem entra por convite.
+        demo = recursos_service.ligado(recursos_service.DISPENSAR_RESPONSAVEL)
+        exige_responsavel = novo_aluno.is_minor and not demo
+        if exige_responsavel:
             # Status stays PENDING_SIGNUP until guardian consents
             preparar_consentimento_responsavel(novo_aluno, data.get("email_responsavel"))
+        elif novo_aluno.is_minor:
+            novo_aluno.status = UserStatus.ACTIVE
+            novo_aluno.signup_completed_at = datetime.now(UTC)
+        if demo:
+            _inscrever_nas_rotas_da_instituicao(novo_aluno, instituicao)
 
-    if novo_aluno.is_minor:
+    if exige_responsavel:
         enviar_email_consentimento_responsavel(novo_aluno)
 
     return novo_aluno

@@ -5,7 +5,6 @@ from marshmallow import ValidationError, fields, validate, validates
 
 from app.schemas.common import BaseSchema
 
-
 CAPTURA_MAX_BYTES = 400 * 1024
 JPEG_ASSINATURA = b"\xff\xd8\xff"
 
@@ -20,14 +19,18 @@ class FeedbackCreateRequestSchema(BaseSchema):
         allow_none=True,
         validate=validate.OneOf(["android", "ios", "web"]),
     )
-    dispositivo = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=100))
+    dispositivo = fields.String(
+        load_default=None, allow_none=True, validate=validate.Length(max=100)
+    )
     versao_so = fields.String(load_default=None, allow_none=True, validate=validate.Length(max=40))
     tamanho_tela = fields.String(
         load_default=None, allow_none=True, validate=validate.Regexp(r"^\d{2,5}x\d{2,5}$")
     )
     # JPEG em base64, sem o prefixo "data:". Só o app envia; fica guardado para quem analisa o relato.
     captura = fields.String(
-        load_default=None, allow_none=True, validate=validate.Length(max=CAPTURA_MAX_BYTES * 4 // 3 + 8)
+        load_default=None,
+        allow_none=True,
+        validate=validate.Length(max=CAPTURA_MAX_BYTES * 4 // 3 + 8),
     )
 
     @validates("captura")

@@ -2,8 +2,6 @@
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from app.models.login_tentativa import LoginTentativa
 from app.services.login_guard import espera_em_segundos
 
