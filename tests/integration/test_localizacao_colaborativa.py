@@ -348,7 +348,7 @@ def test_quem_para_de_compartilhar_recebe_um_obrigado_com_os_colegas_que_viram(
     assert aviso.mensagem == "Obrigado! Hoje você mostrou o ônibus para 2 colegas."
 
 
-def test_onibus_no_mapa_avisa_so_quem_recebeu_a_previsao_e_ainda_espera(
+def test_onibus_no_mapa_avisa_uma_vez_quem_confirmou_e_ainda_espera(
     _db, ligada, prefeitura, rota, monkeypatch
 ):
     monkeypatch.setattr(colaborativa, "PERTO_DO_PONTO_M", 500)  # os pontos de teste são próximos
@@ -357,17 +357,14 @@ def test_onibus_no_mapa_avisa_so_quem_recebeu_a_previsao_e_ainda_espera(
     ja_embarcou = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
     outro = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
     quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
-    for aluno in (esperava, ja_embarcou):
-        viagens_service.registrar_evento_aluno(viagem.id, aluno.id, "previsao")
-    db.session.commit()
-
     _enviar(quem_compartilha, viagem, -7.2355)  # entre B e C: A ficou para trás
     _enviar(quem_compartilha, viagem, -7.2356)  # segunda leitura: não avisa de novo
 
-    aviso = Notificacao.query.filter_by(usuario_id=esperava.id).one()
-    assert aviso.titulo == "📍 Já dá para ver o ônibus"
+    for aluno in (esperava, outro):
+        aviso = Notificacao.query.filter_by(usuario_id=aluno.id).one()
+        assert aviso.titulo == "📍 O ônibus apareceu no mapa"
     assert Notificacao.query.filter_by(usuario_id=ja_embarcou.id).count() == 0
-    assert Notificacao.query.filter_by(usuario_id=outro.id).count() == 0
+    assert Notificacao.query.filter_by(usuario_id=quem_compartilha.id).count() == 0
 
 
 def test_onibus_que_aparece_perto_do_ponto_deixa_o_aviso_para_a_chegada(
@@ -376,13 +373,11 @@ def test_onibus_que_aparece_perto_do_ponto_deixa_o_aviso_para_a_chegada(
     viagem = _viagem_com_pontos(prefeitura, rota)
     esperava = _aluno_confirmado(prefeitura, rota, viagem, embarque=4)
     quem_compartilha = _aluno_confirmado(prefeitura, rota, viagem, embarque=1)
-    viagens_service.registrar_evento_aluno(viagem.id, esperava.id, "previsao")
-    db.session.commit()
 
     _enviar(quem_compartilha, viagem, -7.2355)  # a 1 km do ponto D
 
     titulos = [n.titulo for n in Notificacao.query.filter_by(usuario_id=esperava.id).all()]
-    assert "📍 Já dá para ver o ônibus" not in titulos
+    assert "📍 O ônibus apareceu no mapa" not in titulos
 
 
 def test_aviso_de_chegada_respeita_quem_desligou_as_notificacoes(_db, ligada, prefeitura, rota):

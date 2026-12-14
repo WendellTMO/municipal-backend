@@ -194,20 +194,22 @@ def _iniciar_se_preciso(viagem: Viagem, agora: datetime) -> None:
 
 
 def _avisar_quem_esperava(viagem: Viagem, posicao: tuple[float, float]) -> None:
-    """O ônibus apareceu (ou voltou) no mapa: avisa quem recebeu a previsão e ainda espera.
+    """O ônibus apareceu no mapa: avisa quem confirmou presença e ainda espera, uma vez por viagem.
 
-    Só quem ainda está no ponto (o ônibus não chegou lá); os outros recebem o aviso de chegada
-    no ponto, e mais um aviso seria spam. Uma vez por aluno por viagem. Se o ônibus já aparece
-    perto do ponto, o aviso de chegada vem logo em seguida e este fica de fora.
+    Fica de fora quem já passou do ponto, quem está no ônibus (compartilha ou já compartilhou) e quem
+    está perto: esse recebe o "o ônibus está chegando" do próprio ponto, e dois avisos seria spam.
     """
     try:
         visitados = _pontos_visitados(viagem)
-        esperando = ViagemEventoAluno.query.filter_by(viagem_id=viagem.id, tipo="previsao").all()
-        for evento in esperando:
-            confirmacao = db.session.get(AlunosConfirmados, (viagem.id, evento.aluno_id))
-            if confirmacao is None or not confirmacao.confirmacao:
-                continue
-            if confirmacao.ponto_embarque_id in visitados:
+        a_bordo = set()
+        for evento in ViagemEventoAluno.query.filter_by(
+            viagem_id=viagem.id, tipo="compartilhou"
+        ).all():
+            a_bordo.add(evento.aluno_id)
+        confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem.id, confirmacao=True).all()
+        for confirmacao in confirmados:
+            aluno_id = confirmacao.aluno_id
+            if aluno_id in a_bordo or confirmacao.ponto_embarque_id in visitados:
                 continue
             ponto = confirmacao.ponto_embarque
             if ponto is not None:
@@ -216,14 +218,16 @@ def _avisar_quem_esperava(viagem: Viagem, posicao: tuple[float, float]) -> None:
                 )
                 if metros < PERTO_DO_PONTO_M:
                     continue
-            if not viagens_service.registrar_evento_aluno(
-                viagem.id, evento.aluno_id, "viu_aparecer"
-            ):
+            if not _quer_notificacao(aluno_id):
+                continue
+            if not viagens_service.registrar_evento_aluno(viagem.id, aluno_id, "viu_aparecer"):
                 continue
             NotificacaoService._criar_notificacao_interna(
-                usuario_id=evento.aluno_id,
-                titulo="📍 Já dá para ver o ônibus",
-                mensagem="Um colega começou a compartilhar a localização. Veja no mapa onde ele está.",
+                usuario_id=aluno_id,
+                titulo="📍 O ônibus apareceu no mapa",
+                mensagem="Um colega começou a compartilhar. Toque para ver onde ele está.",
+                # O app já abre a viagem ao tocar num aviso deste tipo.
+                dados={"tipo": "pedido_localizacao", "viagem_id": str(viagem.id)},
             )
     except Exception as erro:
         # Falha de aviso não pode impedir o envio da posição.
