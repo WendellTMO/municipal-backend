@@ -103,3 +103,14 @@ def test_logout_apaga_o_cookie_e_a_sessao_cai(client, gestor):
     apagados = [c for c in _cookies_da_resposta(r) if c.startswith("access_token_cookie=;")]
     assert len(apagados) == 1
     assert client.get("/v1/users/me").status_code == 401
+
+
+@pytest.mark.integration
+def test_cookie_do_site_dura_o_mesmo_que_o_token(client, app, gestor):
+    """Sem Max-Age o navegador apaga o cookie ao fechar e o aluno precisa entrar de novo."""
+    r = _login(client, gestor, COM_COOKIE)
+
+    validade = int(app.config["JWT_ACCESS_TOKEN_EXPIRES"].total_seconds())
+    assert len(_cookies_da_resposta(r)) == 2
+    for cookie in _cookies_da_resposta(r):
+        assert f"Max-Age={validade}" in cookie

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from flask import Response, jsonify, make_response, request
+from flask import Response, current_app, jsonify, make_response, request
 from flask_jwt_extended import set_access_cookies
 
 # O site manda este cabeçalho no login e na troca de senha. Sem ele a resposta não muda.
@@ -18,5 +18,7 @@ def resposta_com_cookie(corpo: dict[str, Any]) -> Response:
     token = corpo["token"]
     sem_token = {chave: valor for chave, valor in corpo.items() if chave != "token"}
     resposta = make_response(jsonify(sem_token), 200)
-    set_access_cookies(resposta, token)
+    # Com prazo igual ao do token: sem ele o cookie é "de sessão" e some quando o navegador fecha.
+    validade = current_app.config["JWT_ACCESS_TOKEN_EXPIRES"]
+    set_access_cookies(resposta, token, max_age=int(validade.total_seconds()))
     return resposta
