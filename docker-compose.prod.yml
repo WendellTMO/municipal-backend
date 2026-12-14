@@ -24,7 +24,7 @@ x-app-env: &app_env
   # deploy/demo/recurso.sh: ligar e desligar não reinicia a API.
   LOCALIZACAO_COLABORATIVA: ${LOCALIZACAO_COLABORATIVA:-}
   DISPENSAR_RESPONSAVEL: ${DISPENSAR_RESPONSAVEL:-}
-  # Única conta que abre o painel em /v1/painel. Vazio: ninguém.
+  # Única conta que abre o painel da demo. Vazio: ninguém.
   PAINEL_EMAIL: ${PAINEL_EMAIL:-}
 
 services:

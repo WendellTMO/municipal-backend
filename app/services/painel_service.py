@@ -1,4 +1,4 @@
-"""Demo: painel web (/v1/painel) de acompanhamento, só leitura e de uma pessoa só.
+"""Demo: dados do painel de acompanhamento (/v1/painel/dados) de acompanhamento, só leitura e de uma pessoa só.
 
 Abre quem é gestor, tem o e-mail igual a PAINEL_EMAIL (vazio: ninguém) e com a chave painel_demo.
 """

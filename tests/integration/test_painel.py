@@ -5,9 +5,6 @@ from tests.factories.user_factory import AlunoFactory
 def test_painel_so_abre_para_o_dono_e_com_a_chave_ligada(
     client, _db, gestor, prefeitura, monkeypatch
 ):
-    pagina = client.get("/v1/painel")
-    assert pagina.status_code == 200
-    assert b"Painel da demo" in pagina.data
     assert client.get("/v1/painel/dados").status_code == 401
 
     # Sem PAINEL_EMAIL ninguém entra, nem o gestor.
