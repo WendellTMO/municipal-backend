@@ -15,6 +15,7 @@ from app.core.transaction import transactional
 from app.models.base import db
 from app.models.telemetria import EventoTelemetria
 from app.models.user import User
+from app.services import recursos_service
 
 MAX_EVENTOS_POR_LOTE = 50
 TIPOS = {"tela", "acao", "erro", "api", "gps", "sessao", "toque"}
@@ -74,6 +75,9 @@ def registrar_lote(user_id: str, contexto: dict[str, Any], eventos: list[Any]) -
     """Grava os eventos válidos do lote. Devolve quantos foram aceitos e descartados."""
     if len(eventos) > MAX_EVENTOS_POR_LOTE:
         raise ValidationError(f"O lote aceita no máximo {MAX_EVENTOS_POR_LOTE} eventos")
+    # Só se coleta durante o beta. Responde como sempre, para o app já instalado não insistir.
+    if not recursos_service.ligado(recursos_service.BETA_TESTER):
+        return {"aceitos": 0, "descartados": len(eventos)}
 
     usuario = db.session.get(User, user_id)
     papel = usuario.role.name if usuario is not None else None

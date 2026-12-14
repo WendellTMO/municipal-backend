@@ -598,3 +598,10 @@ def test_parada_sem_ninguem_nao_prende_o_aviso_de_quem_embarca_depois(
 
     titulos = [n.titulo for n in Notificacao.query.filter_by(usuario_id=espera.id).all()]
     assert "🚌 O Ônibus está chegando!" in titulos
+
+
+def test_sem_a_chave_da_demo_nenhuma_parada_e_pulada(_db, prefeitura, rota):
+    viagem = _viagem_com_pontos(prefeitura, rota)
+    _aluno_confirmado(prefeitura, rota, viagem, embarque=1, destino=4)
+
+    assert viagens_service.pontos_sem_aluno(viagem.id) == set()

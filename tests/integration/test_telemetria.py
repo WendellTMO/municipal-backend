@@ -2,7 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.models.telemetria import EventoTelemetria
+from app.services import recursos_service
 
 CONTEXTO = {
     "sessao_id": "sessao-abc-123",
@@ -111,3 +114,17 @@ def test_aceita_toque_com_celula_e_contagem(aluno, _db):
     )
     assert r.get_json() == {"aceitos": 1, "descartados": 0}
     assert EventoTelemetria.query.one().props == {"celula": "c2r7", "n": 5}
+
+
+@pytest.fixture(autouse=True)
+def _beta_ligado(_db):
+    recursos_service.definir(recursos_service.BETA_TESTER, True)
+
+
+def test_com_o_beta_desligado_nada_e_gravado(aluno):
+    recursos_service.definir(recursos_service.BETA_TESTER, False)
+
+    r = _enviar(aluno, [{"tipo": "tela", "nome": "inicio"}])
+
+    assert r.get_json() == {"aceitos": 0, "descartados": 1}
+    assert EventoTelemetria.query.count() == 0

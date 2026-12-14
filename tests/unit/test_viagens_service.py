@@ -11,7 +11,10 @@ def test_atualizar_localizacao_dispara_notificacao(app):
             patch("app.services.viagens_service.ViagemPonto") as mock_ponto_class,
             patch("app.services.viagens_service.AlunosConfirmados") as mock_aluno_conf_class,
             patch("app.services.viagens_service.NotificacaoService") as mock_notif,
+            patch("app.services.viagens_service.recursos_service") as mock_recursos,
         ):
+            # Fora da demo nenhuma parada é pulada.
+            mock_recursos.ligado.return_value = False
 
             # 1. Arrange: Setup do Motorista e Viagem
             mock_user = MagicMock(role=UserRole.MOTORISTA, prefeitura_id="P1")

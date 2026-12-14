@@ -3,6 +3,7 @@ import pytest
 from app.models.base import db
 from app.models.enum import TipoFeedback
 from app.models.feedback import Feedback
+from app.services import recursos_service
 
 MENSAGEM = "O botao de confirmar presenca nao responde"
 
@@ -163,3 +164,15 @@ def test_feedback_sem_captura_continua_valendo(aluno):
     r = _post(aluno.client)
     assert r.status_code == 201
     assert db.session.get(Feedback, r.get_json()["id"]).captura is None
+
+
+@pytest.fixture(autouse=True)
+def _beta_ligado(_db):
+    recursos_service.definir(recursos_service.BETA_TESTER, True)
+
+
+def test_com_o_beta_desligado_o_relato_e_recusado(aluno):
+    recursos_service.definir(recursos_service.BETA_TESTER, False)
+
+    assert _post(aluno.client).status_code == 404
+    assert Feedback.query.count() == 0

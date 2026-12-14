@@ -9,10 +9,13 @@ from app.models.base import db
 from app.models.enum import TipoFeedback
 from app.models.feedback import Feedback
 from app.models.user import User
+from app.services import recursos_service
 
 
 def create_feedback(user_id: str, payload: dict[str, Any], user_agent: str | None) -> Feedback:
     """Grava o relato. Usuário e prefeitura vêm do token, nunca do corpo."""
+    if not recursos_service.ligado(recursos_service.BETA_TESTER):
+        raise NotFoundError("O envio de relatos está desligado")
     user = db.session.get(User, user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado.")
