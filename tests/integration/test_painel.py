@@ -18,7 +18,7 @@ def test_painel_so_abre_para_o_dono_e_com_a_chave_ligada(
     monkeypatch.setenv("PAINEL_EMAIL", gestor.user.email.upper())
     assert client.get("/v1/painel/dados", headers=gestor.headers).status_code == 404
 
-    recursos_service.definir(recursos_service.PAINEL_DEMO, True)
+    recursos_service.definir(recursos_service.PAINEL_DEMO, prefeitura.id, True)
     aluno = AlunoFactory(prefeitura_id=prefeitura.id)
     _db.session.add(aluno)
     _db.session.commit()
@@ -31,7 +31,7 @@ def test_painel_so_abre_para_o_dono_e_com_a_chave_ligada(
 
 def test_painel_resume_a_telemetria_e_filtra(client, _db, gestor, prefeitura, monkeypatch):
     monkeypatch.setenv("PAINEL_EMAIL", gestor.user.email)
-    recursos_service.definir(recursos_service.PAINEL_DEMO, True)
+    recursos_service.definir(recursos_service.PAINEL_DEMO, prefeitura.id, True)
     aluno = AlunoFactory(prefeitura_id=prefeitura.id)
     _db.session.add(aluno)
     _db.session.commit()
@@ -74,7 +74,7 @@ def test_painel_traz_funil_atencao_e_mapa_vazio_sem_viagem(
     client, _db, gestor, prefeitura, monkeypatch
 ):
     monkeypatch.setenv("PAINEL_EMAIL", gestor.user.email)
-    recursos_service.definir(recursos_service.PAINEL_DEMO, True)
+    recursos_service.definir(recursos_service.PAINEL_DEMO, prefeitura.id, True)
     aluno = AlunoFactory(prefeitura_id=prefeitura.id)
     _db.session.add(aluno)
     _db.session.commit()

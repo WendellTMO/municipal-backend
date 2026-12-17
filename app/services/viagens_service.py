@@ -1412,10 +1412,11 @@ def registrar_posicao_da_viagem(
 def pontos_sem_aluno(viagem_id: Any) -> set[Any]:
     """Paradas em que nenhum confirmado sobe nem desce: não entram no trajeto nem na previsão.
 
-    Sem confirmados, ou com alguém sem destino marcado, não dá para saber e nada é pulado. Só na
-    demo (chave localizacao_colaborativa): com ela desligada o ônibus passa em todas as paradas.
+    Sem confirmados, ou com alguém sem destino marcado, não dá para saber e nada é pulado. Só com
+    a chave localizacao_colaborativa na prefeitura da rota: com ela desligada o ônibus
+    passa em todas as paradas.
     """
-    if not recursos_service.ligado(recursos_service.LOCALIZACAO_COLABORATIVA):
+    if not recursos_service.ligado_na_viagem(recursos_service.LOCALIZACAO_COLABORATIVA, viagem_id):
         return set()
     confirmados = AlunosConfirmados.query.filter_by(viagem_id=viagem_id, confirmacao=True).all()
     usados = set()

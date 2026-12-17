@@ -14,11 +14,11 @@ from app.services import recursos_service
 
 def create_feedback(user_id: str, payload: dict[str, Any], user_agent: str | None) -> Feedback:
     """Grava o relato. Usuário e prefeitura vêm do token, nunca do corpo."""
-    if not recursos_service.ligado(recursos_service.BETA_TESTER):
-        raise NotFoundError("O envio de relatos está desligado")
     user = db.session.get(User, user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado.")
+    if not recursos_service.ligado(recursos_service.BETA_TESTER, user.prefeitura_id):
+        raise NotFoundError("O envio de relatos está desligado")
 
     with transactional():
         feedback = Feedback(

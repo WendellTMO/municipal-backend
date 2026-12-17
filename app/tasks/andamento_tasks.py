@@ -80,7 +80,7 @@ def _abandonada(viagem: Viagem, agora: datetime) -> bool:
     """Sem motorista, já passou meia hora da saída e ninguém compartilha há meia hora."""
     if viagem.motorista_id is not None or viagem.motorista_gps_hora is None:
         return False
-    if not recursos_service.ligado(recursos_service.LOCALIZACAO_COLABORATIVA):
+    if not recursos_service.ligado_na_viagem(recursos_service.LOCALIZACAO_COLABORATIVA, viagem.id):
         return False
     saida = datetime.combine(viagem.data, viagem.horario_rota.horario_saida, tzinfo=FUSO)
     limite = agora - SEM_COMPARTILHAR

@@ -24,8 +24,8 @@ PONTOS = [(-7.230, "A"), (-7.235, "B"), (-7.240, "C"), (-7.245, "D")]
 
 
 @pytest.fixture()
-def ligada(_db):
-    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
+def ligada(prefeitura):
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, prefeitura.id, True)
 
 
 def _viagem_com_pontos(prefeitura, rota):

@@ -51,20 +51,22 @@ A publicação em `/var/www/buska-app` segue esta ordem: `buska-anterior.apk`,
 Faça backup de `~/buska-demo-release.keystore` e `~/buska-demo-keystore.pass`.
 Sem a mesma chave ninguém consegue atualizar o app por cima.
 
-## Ligar e desligar recursos da demo
+## Ligar e desligar recursos de uma prefeitura
 
-As chaves ficam na tabela `recurso`. Não precisa reiniciar a API: a mudança vale em até 30 segundos.
+As chaves ficam na tabela `recurso`, uma linha por prefeitura e recurso. Sem linha, vale desligado:
+prefeitura nova começa com tudo desligado. Não precisa reiniciar a API: a mudança vale em até 30 segundos.
 
 ```bash
-bash deploy/demo/recurso.sh                              # mostra todas
-bash deploy/demo/recurso.sh localizacao_colaborativa off # desliga
-bash deploy/demo/recurso.sh localizacao_colaborativa on  # liga
+bash deploy/demo/recurso.sh                                                  # mostra todas
+bash deploy/demo/recurso.sh "Campina Grande/PB" localizacao_colaborativa off # desliga
+bash deploy/demo/recurso.sh "Campina Grande/PB" localizacao_colaborativa on  # liga
 ```
 
 - `localizacao_colaborativa`: alunos compartilham a posição do ônibus. Desligada, o app esconde os
   botões e o servidor recusa os envios.
 - `beta_tester`: botão amarelo de feedback e aviso de beta-tester. Desligada, o app esconde os dois.
-- `dispensar_responsavel`: menor entra sem consentimento do responsável.
+- `dispensar_responsavel`: menor entra sem consentimento do responsável. Só para a prefeitura da demo.
+- `painel_demo`: painel de acompanhamento em `/painel`, só para o e-mail de `PAINEL_EMAIL`.
 
 ## app-version.json
 

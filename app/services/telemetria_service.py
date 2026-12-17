@@ -76,11 +76,13 @@ def registrar_lote(user_id: str, contexto: dict[str, Any], eventos: list[Any]) -
     if len(eventos) > MAX_EVENTOS_POR_LOTE:
         raise ValidationError(f"O lote aceita no máximo {MAX_EVENTOS_POR_LOTE} eventos")
     # Só se coleta durante o beta. Responde como sempre, para o app já instalado não insistir.
-    if not recursos_service.ligado(recursos_service.BETA_TESTER):
+    usuario = db.session.get(User, user_id)
+    if usuario is None or not recursos_service.ligado(
+        recursos_service.BETA_TESTER, usuario.prefeitura_id
+    ):
         return {"aceitos": 0, "descartados": len(eventos)}
 
-    usuario = db.session.get(User, user_id)
-    papel = usuario.role.name if usuario is not None else None
+    papel = usuario.role.name
     sessao_id = _texto(contexto.get("sessao_id"), 40)
     if sessao_id is None:
         raise ValidationError("sessao_id é obrigatório")
@@ -99,7 +101,7 @@ def registrar_lote(user_id: str, contexto: dict[str, Any], eventos: list[Any]) -
             continue
         aceitos.append(
             EventoTelemetria(
-                usuario_id=usuario.id if usuario is not None else None,
+                usuario_id=usuario.id,
                 papel=papel,
                 sessao_id=sessao_id,
                 tipo=tipo,

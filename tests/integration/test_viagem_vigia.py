@@ -122,7 +122,7 @@ def test_nao_encerra_antes_de_5_horas(app, _db, horario_rota, motorista):
 
 
 def test_viagem_so_de_alunos_encerra_apos_30_minutos_sem_compartilhar(
-    app, _db, horario_rota, motorista
+    app, _db, prefeitura, horario_rota, motorista
 ):
     saida = AGORA.astimezone(ZoneInfo("America/Sao_Paulo")) - timedelta(minutes=90)
     horario_rota.horario_saida = saida.time()
@@ -136,7 +136,7 @@ def test_viagem_so_de_alunos_encerra_apos_30_minutos_sem_compartilhar(
     _rodar(app, _db)
     assert viagem.status == StatusViagem.EM_ANDAMENTO
 
-    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, prefeitura.id, True)
     viagem.motorista_gps_hora = AGORA - timedelta(minutes=10)
     _db.session.commit()
     _rodar(app, _db)

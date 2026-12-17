@@ -117,12 +117,12 @@ def test_aceita_toque_com_celula_e_contagem(aluno, _db):
 
 
 @pytest.fixture(autouse=True)
-def _beta_ligado(_db):
-    recursos_service.definir(recursos_service.BETA_TESTER, True)
+def _beta_ligado(prefeitura):
+    recursos_service.definir(recursos_service.BETA_TESTER, prefeitura.id, True)
 
 
-def test_com_o_beta_desligado_nada_e_gravado(aluno):
-    recursos_service.definir(recursos_service.BETA_TESTER, False)
+def test_com_o_beta_desligado_nada_e_gravado(aluno, prefeitura):
+    recursos_service.definir(recursos_service.BETA_TESTER, prefeitura.id, False)
 
     r = _enviar(aluno, [{"tipo": "tela", "nome": "inicio"}])
 
