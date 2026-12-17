@@ -1,27 +1,53 @@
 #!/usr/bin/env bash
-# Liga, desliga ou mostra as chaves de recursos da demo, sem reiniciar a API.
-#   recurso.sh                              mostra todas
-#   recurso.sh localizacao_colaborativa off desliga
-#   recurso.sh dispensar_responsavel on     liga
+# Liga, desliga ou mostra os recursos de cada prefeitura, sem reiniciar a API.
+#   recurso.sh                                                  mostra todos
+#   recurso.sh "Campina Grande/PB" localizacao_colaborativa off desliga
+#   recurso.sh "Campina Grande/PB" dispensar_responsavel on     liga
 # Cada processo guarda a leitura por 30 s: a mudança vale em até esse tempo.
 set -euo pipefail
 
-PSQL='docker exec -i buska_db_prod sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1"'
+BANCO=${BANCO:-buska_db_prod}
+
+# Os valores entram como variáveis do psql, que cuida das aspas (Olho d'Água/PB).
+consultar() {
+  docker exec -i "$BANCO" sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 "$@"' psql "$@"
+}
+
+mostrar() {
+  consultar <<'SQL'
+select p.nome || '/' || p.estado as prefeitura, r.nome as recurso, r.ligado,
+       to_char(r.atualizado_em at time zone 'America/Sao_Paulo', 'DD/MM HH24:MI') as mudou_em
+from recurso r join prefeitura p on p.id = r.prefeitura_id order by 1, 2;
+SQL
+}
 
 if [ $# -eq 0 ]; then
-  echo "select nome, ligado, to_char(atualizado_em at time zone 'America/Sao_Paulo', 'DD/MM HH24:MI') as mudou_em from recurso order by nome;" | eval "$PSQL"
+  mostrar
   exit 0
 fi
 
-NOME=$1
-case "${2:-}" in
+PREFEITURA=$1
+NOME=${2:-}
+case "${3:-}" in
   on) VALOR=true ;;
   off) VALOR=false ;;
-  *) echo "uso: $0 [nome on|off]" >&2; exit 1 ;;
+  *) echo "uso: $0 [\"Cidade/UF\" recurso on|off]" >&2; exit 1 ;;
 esac
-# Só letras minúsculas e sublinhado: o nome vai para dentro do SQL.
+# Um nome errado seria gravado sem efeito nenhum.
 case "$NOME" in
-  *[!a-z_]*) echo "nome inválido: $NOME" >&2; exit 1 ;;
+  localizacao_colaborativa | dispensar_responsavel | beta_tester | painel_demo) ;;
+  *) echo "recurso desconhecido: $NOME" >&2; exit 1 ;;
 esac
 
-echo "insert into recurso (nome, ligado) values ('$NOME', $VALOR) on conflict (nome) do update set ligado = $VALOR, atualizado_em = now(); select nome, ligado from recurso order by nome;" | eval "$PSQL"
+GRAVADO=$(consultar -At -v "prefeitura=$PREFEITURA" -v "nome=$NOME" -v "valor=$VALOR" <<'SQL'
+insert into recurso (prefeitura_id, nome, ligado)
+select id, :'nome', :'valor'::boolean from prefeitura where nome || '/' || estado = :'prefeitura'
+on conflict (prefeitura_id, nome) do update set ligado = excluded.ligado, atualizado_em = now()
+returning nome;
+SQL
+)
+if [ -z "$GRAVADO" ]; then
+  echo "prefeitura não encontrada: $PREFEITURA (use o formato Cidade/UF)" >&2
+  exit 1
+fi
+mostrar

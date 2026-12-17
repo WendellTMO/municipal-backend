@@ -45,9 +45,9 @@ def test_lembrete_10h_avisa_os_alunos_da_rota_dentro_da_janela(
 
 
 def test_na_demo_o_lembrete_da_vespera_e_curto(
-    app, _db, aluno, rota, rota_aluno, horario_rota, motorista
+    app, _db, prefeitura, aluno, rota, rota_aluno, horario_rota, motorista
 ):
-    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, prefeitura.id, True)
     _, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
 
     # 06:00 de amanhã avisado às 20:30 de hoje.
@@ -73,9 +73,9 @@ def test_lembrete_nao_sai_de_madrugada(app, _db, aluno, rota, rota_aluno, horari
 
 
 def test_na_demo_o_lembrete_nao_vai_para_quem_ja_respondeu(
-    app, _db, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista
+    app, _db, prefeitura, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista
 ):
-    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, True)
+    recursos_service.definir(recursos_service.LOCALIZACAO_COLABORATIVA, prefeitura.id, True)
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))
     viagem, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
     _db.session.add(
@@ -117,7 +117,7 @@ def test_lembrete_10h_nao_avisa_antes_da_janela_nem_depois_da_saida(
 
 
 def test_aviso_de_10_minutos_vai_ao_motorista_e_aos_confirmados(
-    app, _db, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista
+    app, _db, prefeitura, aluno, other_aluno, rota, rota_aluno, horario_rota, motorista
 ):
     viagem, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))

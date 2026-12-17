@@ -167,12 +167,12 @@ def test_feedback_sem_captura_continua_valendo(aluno):
 
 
 @pytest.fixture(autouse=True)
-def _beta_ligado(_db):
-    recursos_service.definir(recursos_service.BETA_TESTER, True)
+def _beta_ligado(prefeitura):
+    recursos_service.definir(recursos_service.BETA_TESTER, prefeitura.id, True)
 
 
-def test_com_o_beta_desligado_o_relato_e_recusado(aluno):
-    recursos_service.definir(recursos_service.BETA_TESTER, False)
+def test_com_o_beta_desligado_o_relato_e_recusado(aluno, prefeitura):
+    recursos_service.definir(recursos_service.BETA_TESTER, prefeitura.id, False)
 
     assert _post(aluno.client).status_code == 404
     assert Feedback.query.count() == 0

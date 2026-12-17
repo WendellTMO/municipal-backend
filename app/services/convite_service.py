@@ -480,7 +480,7 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
         "endereco_campos": ENDERECO_CAMPOS,
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
-        "pede_responsavel": not responsavel_dispensado(),
+        "pede_responsavel": not responsavel_dispensado(convite.prefeitura_id),
         "instituicoes_opcoes": _opcoes_de_instituicao(convite),
     }
 
@@ -528,17 +528,17 @@ def _instituicoes_escolhidas(convite: Convite, dados: dict[str, Any]) -> list[In
     return escolhidas
 
 
-def responsavel_dispensado() -> bool:
-    """Só na demo: o menor entra como o maior de idade, sem consentimento do responsável.
+def responsavel_dispensado(prefeitura_id: Any) -> bool:
+    """Só na prefeitura da demo: o menor entra como o maior, sem consentimento do responsável.
 
     shortcut: a Política de Privacidade publicada ainda descreve o consentimento; desligar
     a chave dispensar_responsavel (tabela recurso) quando a demo acabar.
     """
-    return recursos_service.ligado(recursos_service.DISPENSAR_RESPONSAVEL)
+    return recursos_service.ligado(recursos_service.DISPENSAR_RESPONSAVEL, prefeitura_id)
 
 
 def exige_responsavel(aluno: Aluno) -> bool:
-    return aluno.is_minor and not responsavel_dispensado()
+    return aluno.is_minor and not responsavel_dispensado(aluno.prefeitura_id)
 
 
 def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:

@@ -16,9 +16,13 @@ O app também precisa saber se o recurso está ligado para mostrar ou esconder t
 
 ## Decisão
 
-- Tabela `recurso` (`nome`, `ligado`, `atualizado_em`). Linha ausente vale desligado.
-- `recursos_service.ligado(nome)` lê a tabela e guarda o resultado por 30 segundos em cada processo
+- Tabela `recurso` (`prefeitura_id`, `nome`, `ligado`, `atualizado_em`).
+  Desde 17/12/2026 cada prefeitura tem as suas chaves; antes uma linha valia para todas. Linha ausente vale desligado.
+- `recursos_service.ligado(nome, prefeitura_id)` lê a tabela e guarda o resultado por 30 segundos em cada processo
   (API e scheduler). A mudança vale em até 30 segundos.
+- Em uma viagem vale a chave da prefeitura da rota (`ligado_na_viagem`), porque o aluno pode ser de
+  outra. No consentimento do responsável vale a da prefeitura do aluno.
+- Prefeitura nova não tem linha: tudo começa desligado, inclusive `dispensar_responsavel`.
 - `GET /v1/recursos` devolve ao app só as chaves que ele usa (hoje `localizacao_colaborativa`).
 - O servidor continua sendo a fonte da verdade: com a chave desligada as rotas colaborativas
   respondem 404, mesmo para um app antigo que não conhece a chave.

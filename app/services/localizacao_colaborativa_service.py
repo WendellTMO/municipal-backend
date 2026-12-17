@@ -63,12 +63,12 @@ LONGE_DA_ROTA_M = 2000
 PRECISAO_PADRAO_M = 30
 
 
-def ativa() -> bool:
-    return recursos_service.ligado(recursos_service.LOCALIZACAO_COLABORATIVA)
+def ativa(viagem_id: Any) -> bool:
+    return recursos_service.ligado_na_viagem(recursos_service.LOCALIZACAO_COLABORATIVA, viagem_id)
 
 
-def _exigir_ativa() -> None:
-    if not ativa():
+def _exigir_ativa(viagem_id: Any) -> None:
+    if not ativa(viagem_id):
         raise NotFoundError("Recurso indisponível")
 
 
@@ -326,7 +326,7 @@ def _agradecer(viagem: Viagem, aluno_id: Any) -> None:
 
 def enviar_relato(user_id: str, viagem_id: str, data: dict) -> dict[str, Any]:
     """Guarda a leitura do aluno, funde com as dos outros e atualiza a posição do ônibus."""
-    _exigir_ativa()
+    _exigir_ativa(viagem_id)
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id, travar=True)
     motivo = _motivo_de_nao_compartilhar(viagem, aluno)
     if motivo:
@@ -391,7 +391,7 @@ def enviar_relato(user_id: str, viagem_id: str, data: dict) -> dict[str, Any]:
 
 
 def parar_relato(user_id: str, viagem_id: str) -> dict[str, str]:
-    _exigir_ativa()
+    _exigir_ativa(viagem_id)
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id)
     ViagemRelato.query.filter_by(viagem_id=viagem.id, aluno_id=aluno.id).delete()
     compartilhou = db.session.get(ViagemEventoAluno, (viagem.id, aluno.id, "compartilhou"))
@@ -403,7 +403,7 @@ def parar_relato(user_id: str, viagem_id: str) -> dict[str, str]:
 
 def estado(user_id: str, viagem_id: str) -> dict[str, Any]:
     """O que a tela precisa para mostrar o botão e o aviso de que ninguém está compartilhando."""
-    if not ativa():
+    if not ativa(viagem_id):
         return {"ativa": False}
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id)
     agora = datetime.now(UTC)
@@ -500,7 +500,7 @@ def pedir_localizacao(user_id: str, viagem_id: str) -> dict[str, Any]:
     Cada colega recebe no máximo um pedido por viagem, e a viagem aceita um pedido a cada 15
     minutos. Sem ninguém a bordo pela previsão, nada é enviado.
     """
-    _exigir_ativa()
+    _exigir_ativa(viagem_id)
     aluno, viagem = _aluno_e_viagem(user_id, viagem_id, travar=True)
     agora = datetime.now(UTC)
     # Toque atrasado num aviso: a viagem já acabou e ninguém mais está nela.
@@ -557,8 +557,6 @@ def avisar_previsao_de_chegada(agora_local: datetime | None = None) -> int:
 
     Um aviso por aluno por viagem. O toque no aviso abre o mapa e pede a localização aos colegas.
     """
-    if not ativa():
-        return 0
     if agora_local is None:
         agora_local = datetime.now()
     agora = datetime.now(UTC)
@@ -572,6 +570,8 @@ def avisar_previsao_de_chegada(agora_local: datetime | None = None) -> int:
             continue
         saida = _saida(viagem)
         if agora_local < saida or agora_local > saida + DEPOIS_DA_SAIDA:
+            continue
+        if not ativa(viagem.id):
             continue
         alguem_compartilhando = ViagemRelato.query.filter(
             ViagemRelato.viagem_id == viagem.id,

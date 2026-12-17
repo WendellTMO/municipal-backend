@@ -35,7 +35,7 @@ def _autorizar(user_id: str) -> Any:
     dono = os.getenv("PAINEL_EMAIL", "").strip().lower()
     if not dono or gestor.email.lower() != dono:
         raise ForbiddenError("Este painel é de acesso restrito")
-    if not recursos_service.ligado(recursos_service.PAINEL_DEMO):
+    if not recursos_service.ligado(recursos_service.PAINEL_DEMO, gestor.prefeitura_id):
         raise NotFoundError("O painel da demo está desligado")
     return gestor.prefeitura_id
 

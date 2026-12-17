@@ -325,8 +325,8 @@ def test_aceite_menor_segue_fluxo_do_responsavel(gestor, client, _db):
     assert aluno.guardian_token is not None
 
 
-def test_demo_sem_responsavel_menor_entra_ativo(gestor, client, _db):
-    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, True)
+def test_demo_sem_responsavel_menor_entra_ativo(gestor, client, _db, prefeitura):
+    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, prefeitura.id, True)
     _, token, pin = _convite_enviado(_db, gestor)
     validar = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
     assert validar.get_json()["pede_responsavel"] is False

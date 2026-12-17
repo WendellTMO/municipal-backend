@@ -1,14 +1,19 @@
 """Chaves de recursos (feature flags) guardadas no banco.
 
-Ligar ou desligar é um UPDATE na tabela `recurso`, sem reiniciar a API. Cada processo (API e
-scheduler) guarda a leitura por VALIDADE_S segundos: a mudança vale em até esse tempo.
+Cada prefeitura tem as suas. Ligar ou desligar é um UPDATE na tabela `recurso`
+(deploy/demo/recurso.sh), sem reiniciar a API. Cada processo (API e scheduler) guarda a leitura
+por VALIDADE_S segundos: a mudança vale em até esse tempo.
 """
 
 import time
 from datetime import UTC, datetime
+from typing import Any
 
+from app.core.authz import get_user_or_404
 from app.models.base import db
 from app.models.recurso import Recurso
+from app.models.rota import HorarioRota, Rota
+from app.models.viagem import Viagem
 
 LOCALIZACAO_COLABORATIVA = "localizacao_colaborativa"
 DISPENSAR_RESPONSAVEL = "dispensar_responsavel"
@@ -30,35 +35,47 @@ def limpar_cache() -> None:
     _cache["valores"] = {}
 
 
-def _valores() -> dict[str, bool]:
+def _valores() -> dict[tuple[str, str], bool]:
     agora = time.monotonic()
     lido_em = _cache["lido_em"]
     if lido_em is None or agora - lido_em > VALIDADE_S:
-        valores: dict[str, bool] = {}
-        for nome, ligado in db.session.query(Recurso.nome, Recurso.ligado).all():
-            valores[nome] = ligado
+        valores: dict[tuple[str, str], bool] = {}
+        for recurso in Recurso.query.all():
+            valores[(str(recurso.prefeitura_id), recurso.nome)] = recurso.ligado
         _cache["valores"] = valores
         _cache["lido_em"] = agora
     return _cache["valores"]
 
 
-def ligado(nome: str) -> bool:
-    return _valores().get(nome, False)
+def ligado(nome: str, prefeitura_id: Any) -> bool:
+    return _valores().get((str(prefeitura_id), nome), False)
 
 
-def para_o_app() -> dict[str, bool]:
-    valores = _valores()
+def ligado_na_viagem(nome: str, viagem_id: Any) -> bool:
+    """Vale a chave da prefeitura da rota: o aluno da viagem pode ser de outra."""
+    prefeitura_id = (
+        db.session.query(Rota.prefeitura_id)
+        .join(HorarioRota, HorarioRota.rota_id == Rota.id)
+        .join(Viagem, Viagem.horario_rota_id == HorarioRota.id)
+        .filter(Viagem.id == viagem_id)
+        .scalar()
+    )
+    return ligado(nome, prefeitura_id)
+
+
+def para_o_app(user_id: str) -> dict[str, bool]:
+    prefeitura_id = get_user_or_404(user_id).prefeitura_id
     resposta: dict[str, bool] = {}
     for nome in EXPOSTOS_AO_APP:
-        resposta[nome] = valores.get(nome, False)
+        resposta[nome] = ligado(nome, prefeitura_id)
     return resposta
 
 
-def definir(nome: str, ligar: bool) -> None:
-    """Liga ou desliga. Usado por testes e scripts; em produção basta um UPDATE."""
-    recurso = db.session.get(Recurso, nome)
+def definir(nome: str, prefeitura_id: Any, ligar: bool) -> None:
+    """Liga ou desliga. Usado por testes; em produção, deploy/demo/recurso.sh."""
+    recurso = db.session.get(Recurso, (prefeitura_id, nome))
     if recurso is None:
-        recurso = Recurso(nome=nome)
+        recurso = Recurso(prefeitura_id=prefeitura_id, nome=nome)
         db.session.add(recurso)
     recurso.ligado = ligar
     recurso.atualizado_em = datetime.now(UTC)

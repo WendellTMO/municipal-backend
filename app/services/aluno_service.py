@@ -258,7 +258,7 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
 
         # Só na demo (chave dispensar_responsavel): o menor entra direto e todos já ficam nas rotas
         # que param na instituição, como quem entra por convite.
-        demo = recursos_service.ligado(recursos_service.DISPENSAR_RESPONSAVEL)
+        demo = recursos_service.ligado(recursos_service.DISPENSAR_RESPONSAVEL, prefeitura_id)
         exige_responsavel = novo_aluno.is_minor and not demo
         if exige_responsavel:
             # Status stays PENDING_SIGNUP until guardian consents

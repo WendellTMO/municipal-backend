@@ -72,7 +72,7 @@ def verificar_viagens_24h(agora: datetime | None = None):
             # Viagem criada perto da saída entra na janela de 10 horas já com pouco tempo faltando.
             falta_texto = _falta_em_texto(inicio - agora)
             inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
-            demo = localizacao_colaborativa_service.ativa()
+            demo = localizacao_colaborativa_service.ativa(viagem.id)
             # Na demo, "Vai?" só para quem ainda não respondeu (nem confirmou nem cancelou).
             responderam = set()
             if demo:
@@ -185,7 +185,7 @@ def verificar_viagens_10min(agora: datetime | None = None):
 
             hora = _inicio_da_viagem(viagem).strftime("%H:%M")
             extra = ""
-            if localizacao_colaborativa_service.ativa():
+            if localizacao_colaborativa_service.ativa(viagem.id):
                 extra = " Se estiver no ônibus, toque em Compartilhar localização no app."
             for conf in confirmados:
                 aluno_user = db.session.get(User, conf.aluno_id)

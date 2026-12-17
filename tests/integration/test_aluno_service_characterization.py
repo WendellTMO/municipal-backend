@@ -652,7 +652,7 @@ def test_aprovar_aluno_status_errado(_db, gestor, aluno_ativo):
 def test_auto_cadastro_de_menor_na_demo_entra_direto_e_nas_rotas_da_instituicao(
     _db, instituicao, prefeitura, rota
 ):
-    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, True)
+    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, prefeitura.id, True)
     ponto = Ponto(prefeitura_id=prefeitura.id, latitude=-7.23, longitude=-35.88, apelido="Escola")
     _db.session.add(ponto)
     _db.session.flush()

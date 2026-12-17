@@ -1,41 +1,81 @@
+from datetime import date, timedelta
 from unittest.mock import patch
 
-from app.services import localizacao_colaborativa_service as colaborativa, recursos_service
+import pytest
+
+from app.models.viagem import Viagem
+from app.services import (
+    convite_service,
+    localizacao_colaborativa_service as colaborativa,
+    recursos_service,
+)
 
 CHAVE = recursos_service.LOCALIZACAO_COLABORATIVA
 
 
-def test_sem_linha_na_tabela_o_recurso_esta_desligado(_db):
-    assert recursos_service.ligado(CHAVE) is False
-    assert colaborativa.ativa() is False
+@pytest.fixture()
+def viagem(_db, horario_rota):
+    viagem = Viagem(horario_rota_id=horario_rota.id, data=date(2099, 1, 5))
+    _db.session.add(viagem)
+    _db.session.commit()
+    return viagem
 
 
-def test_definir_liga_e_desliga(_db):
-    recursos_service.definir(CHAVE, True)
-    assert colaborativa.ativa() is True
-
-    recursos_service.definir(CHAVE, False)
-    assert colaborativa.ativa() is False
+def test_sem_linha_na_tabela_o_recurso_esta_desligado(prefeitura, viagem):
+    assert recursos_service.ligado(CHAVE, prefeitura.id) is False
+    assert colaborativa.ativa(viagem.id) is False
 
 
-def test_update_direto_no_banco_vale_depois_da_validade(_db):
-    recursos_service.definir(CHAVE, True)
-    assert recursos_service.ligado(CHAVE) is True
+def test_ligar_em_uma_prefeitura_nao_liga_na_outra(
+    prefeitura, other_prefeitura, aluno, other_aluno, viagem
+):
+    recursos_service.definir(CHAVE, other_prefeitura.id, True)
+
+    assert recursos_service.ligado(CHAVE, prefeitura.id) is False
+    assert colaborativa.ativa(viagem.id) is False
+    assert aluno.client.get("/v1/recursos").get_json()["localizacao_colaborativa"] is False
+    assert other_aluno.client.get("/v1/recursos").get_json()["localizacao_colaborativa"] is True
+
+
+def test_dispensa_do_responsavel_vale_so_na_prefeitura_que_ligou(
+    _db, prefeitura, other_prefeitura, aluno, other_aluno
+):
+    """Menor de outra prefeitura continua precisando do consentimento."""
+    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, prefeitura.id, True)
+    for ator in (aluno, other_aluno):
+        ator.user.data_nascimento = date.today() - timedelta(days=365 * 15)
+    _db.session.commit()
+
+    assert convite_service.exige_responsavel(aluno.user) is False
+    assert convite_service.exige_responsavel(other_aluno.user) is True
+
+
+def test_definir_liga_e_desliga(prefeitura, viagem):
+    recursos_service.definir(CHAVE, prefeitura.id, True)
+    assert colaborativa.ativa(viagem.id) is True
+
+    recursos_service.definir(CHAVE, prefeitura.id, False)
+    assert colaborativa.ativa(viagem.id) is False
+
+
+def test_update_direto_no_banco_vale_depois_da_validade(_db, prefeitura):
+    recursos_service.definir(CHAVE, prefeitura.id, True)
+    assert recursos_service.ligado(CHAVE, prefeitura.id) is True
 
     _db.session.execute(_db.text("UPDATE recurso SET ligado = false WHERE nome = :n"), {"n": CHAVE})
     _db.session.commit()
 
     # Dentro dos 30 segundos a leitura guardada vale.
-    assert recursos_service.ligado(CHAVE) is True
+    assert recursos_service.ligado(CHAVE, prefeitura.id) is True
 
     with patch("app.services.recursos_service.time.monotonic") as relogio:
         relogio.return_value = recursos_service._cache["lido_em"] + recursos_service.VALIDADE_S + 1
-        assert recursos_service.ligado(CHAVE) is False
+        assert recursos_service.ligado(CHAVE, prefeitura.id) is False
 
 
-def test_rota_devolve_so_o_que_o_app_le(aluno, _db):
-    recursos_service.definir(CHAVE, True)
-    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, True)
+def test_rota_devolve_so_o_que_o_app_le(aluno, prefeitura):
+    recursos_service.definir(CHAVE, prefeitura.id, True)
+    recursos_service.definir(recursos_service.DISPENSAR_RESPONSAVEL, prefeitura.id, True)
 
     r = aluno.client.get("/v1/recursos")
 
@@ -48,11 +88,11 @@ def test_rota_devolve_so_o_que_o_app_le(aluno, _db):
     }
 
 
-def test_beta_tester_liga_e_desliga_sem_mexer_na_localizacao(aluno, _db):
-    recursos_service.definir(recursos_service.BETA_TESTER, True)
+def test_beta_tester_liga_e_desliga_sem_mexer_na_localizacao(aluno, prefeitura):
+    recursos_service.definir(recursos_service.BETA_TESTER, prefeitura.id, True)
 
     ligado = aluno.client.get("/v1/recursos").get_json()
-    recursos_service.definir(recursos_service.BETA_TESTER, False)
+    recursos_service.definir(recursos_service.BETA_TESTER, prefeitura.id, False)
     desligado = aluno.client.get("/v1/recursos").get_json()
 
     assert ligado == {"localizacao_colaborativa": False, "beta_tester": True, "painel_demo": False}
@@ -67,8 +107,8 @@ def test_rota_exige_login(client):
     assert client.get("/v1/recursos").status_code == 401
 
 
-def test_com_a_chave_desligada_o_estado_diz_inativa_e_o_resto_responde_404(aluno, _db):
-    recursos_service.definir(CHAVE, False)
+def test_com_a_chave_desligada_o_estado_diz_inativa_e_o_resto_responde_404(aluno, prefeitura):
+    recursos_service.definir(CHAVE, prefeitura.id, False)
     viagem = "/v1/viagens/00000000-0000-0000-0000-000000000001/colaborativa"
 
     estado = aluno.client.get(viagem)
